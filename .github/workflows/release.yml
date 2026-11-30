@@ -294,7 +294,7 @@ jobs:
           "${RUNNER_TEMP}/bin/syft" version
 
       - name: Install Cosign for keyless checksum signing
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       # M-02 (external audit) / #1022: GoReleaser creates the release as a
       # DRAFT — nothing is user-visible yet. The artifact validation gate runs
