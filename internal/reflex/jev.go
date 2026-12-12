@@ -83,6 +83,7 @@ type ReflexSignal struct {
 	Source         string  `json:"source"` // "jev" | "deterministic"
 	Reason         string  `json:"reason,omitempty"`
 	KeyUsed        string  `json:"key_used,omitempty"`
+	KeySlot        string  `json:"key_slot,omitempty"`
 	IsFallback     bool    `json:"is_fallback"`
 	ModelResolved  string  `json:"model_resolved,omitempty"`
 	InputTokens    int     `json:"input_tokens,omitempty"`
@@ -100,6 +101,7 @@ type TriageVerdict struct {
 	LatencyMs      int64        `json:"latency_ms"`
 	Reason         string       `json:"reason"`
 	KeyUsed        string       `json:"key_used,omitempty"`
+	KeySlot        string       `json:"key_slot,omitempty"`
 	IsFallback     bool         `json:"is_fallback"`
 	EpistemicClass string       `json:"epistemic_class,omitempty"`
 }
@@ -140,6 +142,7 @@ type ReflexGate struct {
 	keys                []string
 	keysSet             bool
 	keyIdx              int
+	badKeys             map[int]bool
 	mu                  sync.Mutex
 	client              *http.Client
 	useEnvFile          bool
@@ -413,7 +416,7 @@ func (g *ReflexGate) EmitSignal(ctx context.Context, req TriageRequest) (ReflexS
 	}
 
 	start := time.Now()
-	resp, err := g.postJevHTTPWithRetry(ctx, bodyBytes)
+	resp, slot, err := g.postJevHTTPWithSlot(ctx, bodyBytes)
 	if err != nil {
 		return g.deterministicFallbackSignal(req, err.Error()), nil
 	}
@@ -461,7 +464,8 @@ func (g *ReflexGate) EmitSignal(ctx context.Context, req TriageRequest) (ReflexS
 		Confidence:     conf,
 		LatencyMs:      elapsed,
 		Source:         "jev",
-		KeyUsed:        MaskKey(activeKey),
+		KeyUsed:        MaskKey(g.keyAt(slot)),
+		KeySlot:        g.slotLabel(slot),
 		Reason:         reason,
 		IsFallback:     false,
 		EpistemicClass: string(sandbox.EpistemicEstimatedHeuristic),
@@ -488,6 +492,7 @@ func newVerdict(signal ReflexSignal, action TriageAction, reason string) TriageV
 		LatencyMs:      signal.LatencyMs,
 		Reason:         reason,
 		KeyUsed:        MaskKey(signal.KeyUsed),
+		KeySlot:        signal.KeySlot,
 		IsFallback:     signal.IsFallback,
 		EpistemicClass: string(sandbox.EpistemicEstimatedHeuristic),
 	}
@@ -526,7 +531,7 @@ func (g *ReflexGate) EmitOutputQualitySignal(ctx context.Context, req OutputQual
 	}
 
 	start := time.Now()
-	resp, err := g.postJevHTTPWithRetry(ctx, bodyBytes)
+	resp, slot, err := g.postJevHTTPWithSlot(ctx, bodyBytes)
 	if err != nil {
 		return g.deterministicFallbackSignal(TriageRequest{TaskID: req.TaskID}, err.Error()), nil
 	}
@@ -563,7 +568,8 @@ func (g *ReflexGate) EmitOutputQualitySignal(ctx context.Context, req OutputQual
 		Confidence:     conf,
 		LatencyMs:      time.Since(start).Milliseconds(),
 		Source:         "jev",
-		KeyUsed:        MaskKey(activeKey),
+		KeyUsed:        MaskKey(g.keyAt(slot)),
+		KeySlot:        g.slotLabel(slot),
 		IsFallback:     false,
 		EpistemicClass: string(sandbox.EpistemicEstimatedHeuristic),
 	}
