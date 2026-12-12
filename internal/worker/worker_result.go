@@ -469,6 +469,12 @@ func readWorkerResultWithMarkers(rawResult []byte, stdoutText string, code int, 
 			}
 			return wr
 		}
+		// #1067: wrap-exec records the child's real exit code in its
+		// envelope and then exits 0 itself, so the process code seen here
+		// is the wrapper's. The envelope is authoritative for the child.
+		if childCode, ok := wrapperEnvelopeExitCode(rawResult); ok {
+			code = childCode
+		}
 	}
 	// Fallback 1: Extract fenced JSON from captured stdout
 	for _, raw := range fencedJSONPattern.FindAllStringSubmatch(stdoutText, -1) {
