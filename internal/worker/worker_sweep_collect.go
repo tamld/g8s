@@ -542,6 +542,11 @@ func (s *Supervisor) collect(
 		return s.snapshot(ctx, taskID, runDir, promptPath)
 	default:
 		rawResult, oversize := readResultFile(resultPath)
+		// #1067: the wrapper exits 0; downstream success, telemetry and the
+		// Jev output-quality request must see the child's exit code.
+		if childCode, ok := wrapperEnvelopeExitCode(rawResult); ok {
+			code = childCode
+		}
 		wr := readWorkerResultWithMarkers(rawResult, stdoutText, code, productivityEchoMarkers(promptPath))
 		wr = applyProviderStderrRefusal(wr, stderrText)
 		// A worker cannot attest its own fence verdict.
