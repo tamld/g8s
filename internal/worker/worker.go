@@ -1055,3 +1055,23 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 	}
 	return finalTask, collectErr
 }
+
+// wrapperEnvelopeExitCode returns the child exit code recorded by the
+// wrap-exec synthetic envelope. An envelope reporting ok=false with exit_code 0
+// is treated as exit 1 so a contradictory envelope never synthesizes success.
+func wrapperEnvelopeExitCode(raw []byte) (int, bool) {
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil || !isWrapperEnvelopeMap(m) {
+		return 0, false
+	}
+	exit, isNum := m["exit_code"].(float64)
+	okVal, isBool := m["ok"].(bool)
+	if !isNum || !isBool {
+		return 0, false
+	}
+	code := int(exit)
+	if !okVal && code == 0 {
+		code = 1
+	}
+	return code, true
+}
