@@ -108,7 +108,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
 
       - name: Run golangci-lint (staticcheck, errcheck, gosec, govet, ineffassign, unused)
         if: env.CI_LANE != 'docs'
@@ -577,7 +577,7 @@ jobs:
         if: env.CI_LANE != 'docs'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
 
       - name: go vet (Windows)
         if: env.CI_LANE != 'docs'
@@ -636,7 +636,7 @@ jobs:
         if: env.CI_LANE != 'docs'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
 
       - name: Verify Cross-Platform Compilation
         if: env.CI_LANE != 'docs'
