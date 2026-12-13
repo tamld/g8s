@@ -482,16 +482,44 @@ func isGitRepo(dir string) bool {
 func gitAddWorktree(ctx context.Context, repo, path, branch, base string) error {
 	ctx, cancel := context.WithTimeout(ctx, gitCommandTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "worktree", "add", "-b", branch, "--", path, base)
-	cmd.Dir = repo
-	out, err := cmd.CombinedOutput()
-	if err != nil {
+	for attempt := 1; ; attempt++ {
+		cmd := exec.CommandContext(ctx, "git", "worktree", "add", "-b", branch, "--", path, base)
+		cmd.Dir = repo
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			return nil
+		}
 		if cause := context.Cause(ctx); cause != nil {
 			return fmt.Errorf("%w: %s", cause, strings.TrimSpace(string(out)))
 		}
-		return fmt.Errorf("%s: %s", err, strings.TrimSpace(string(out)))
+		if attempt > worktreeAddRaceRetries || !isWorktreeAddRace(string(out)) {
+			return fmt.Errorf("%s: %s", err, strings.TrimSpace(string(out)))
+		}
+		undoRacedWorktreeAdd(ctx, repo, path, branch)
 	}
-	return nil
+}
+
+// worktreeAddRaceRetries bounds retries of a raced `git worktree add`.
+const worktreeAddRaceRetries = 2
+
+// isWorktreeAddRace reports the transient failure git emits when a
+// concurrent `worktree add` on the same repo has created its admin dir but
+// not yet written commondir. A-7 (#986) runs adds outside Pool.mu by
+// design, so the pool retries this race instead of serializing adds.
+func isWorktreeAddRace(out string) bool {
+	return strings.Contains(out, "failed to read") && strings.Contains(out, "commondir")
+}
+
+// undoRacedWorktreeAdd removes what a raced add may have left: the path, its
+// admin entry and the branch. The branch was created by that attempt, since
+// a pre-existing branch fails `-b` with "already exists", not the race.
+func undoRacedWorktreeAdd(ctx context.Context, repo, path, branch string) {
+	_ = os.RemoveAll(path)
+	for _, args := range [][]string{{"worktree", "prune"}, {"branch", "-D", "--", branch}} {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = repo
+		_ = cmd.Run()
+	}
 }
 
 func gitRemoveWorktree(ctx context.Context, repo, path string) error {
