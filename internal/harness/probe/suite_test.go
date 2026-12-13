@@ -604,6 +604,9 @@ func TestRegisterProviderWithVerification_Fail(t *testing.T) {
 }
 
 func TestRoutingSuite_Execution(t *testing.T) {
+	// The probes assert deterministic routing; an operator shell exporting
+	// G8S_ROUTER_MODE=jev_assisted must not change their expected outcomes.
+	t.Setenv("G8S_ROUTER_MODE", "")
 	suite := RoutingSuite()
 	if suite == nil {
 		t.Fatal("RoutingSuite returned nil")
