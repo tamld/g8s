@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,7 +18,9 @@ import (
 )
 
 // trackingStubWorker records spawn invocations and returns predefined receipts.
+// FanOut spawns concurrently, so spawn bookkeeping is mutex-guarded.
 type trackingStubWorker struct {
+	mu           sync.Mutex
 	spawnedTasks []orchestrator.Task
 	receipts     []orchestrator.Receipt
 }
@@ -25,8 +28,10 @@ type trackingStubWorker struct {
 func (w *trackingStubWorker) Name() string                      { return "tracking-stub" }
 func (w *trackingStubWorker) Available(_ context.Context) error { return nil }
 func (w *trackingStubWorker) Spawn(_ context.Context, t orchestrator.Task) (orchestrator.Handle, error) {
+	w.mu.Lock()
 	w.spawnedTasks = append(w.spawnedTasks, t)
 	idx := len(w.spawnedTasks) - 1
+	w.mu.Unlock()
 	var r orchestrator.Receipt
 	if idx < len(w.receipts) {
 		r = w.receipts[idx]
