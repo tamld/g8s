@@ -4,7 +4,7 @@
   "display_name": "g8s (The Gatekeepers)",
   "tagline": "A Lightweight, Zero-Trust Process Execution & Capability Harness for AI Agent CLI Workers",
   "version": "0.27.2",
-  "go_version": "1.26.11",
+  "go_version": "1.26.12",
   "latest_release": {
     "tag": "v0.27.2",
     "commit": "1e63a78",
@@ -88,8 +88,8 @@
     "offer_search_guide": "offer/SEARCH_GUIDE.md"
   },
   "runtime": {
-    "language": "Go 1.26.11",
-    "go_version": "1.26.11",
+    "language": "Go 1.26.12",
+    "go_version": "1.26.12",
     "cgo_enabled": 0,
     "module": "github.com/tamld/g8s",
     "entrypoint": "cmd/g8s/main.go",

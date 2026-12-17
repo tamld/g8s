@@ -12,7 +12,7 @@
 </p>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Go Version](https://img.shields.io/badge/Go-1.26.11-00ADD8?logo=go)](https://golang.org)
+[![Go Version](https://img.shields.io/badge/Go-1.26.12-00ADD8?logo=go)](https://golang.org)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-blue)](https://github.com/tamld/g8s)
 [![Release](https://img.shields.io/github/v/release/tamld/g8s)](https://github.com/tamld/g8s/releases)
 
@@ -112,7 +112,7 @@ Both installers **fail closed** on SHA-256 verification against the release `che
 | **Windows** | `windows/amd64`, `windows/arm64` | `g8s_<version>_windows_{amd64,arm64}.zip` |
 
 <details>
-<summary>Package managers (Homebrew, Scoop, Linux .deb/.rpm/.apk), Go 1.26.11+, Build from source & Verification</summary>
+<summary>Package managers (Homebrew, Scoop, Linux .deb/.rpm/.apk), Go 1.26.12+, Build from source & Verification</summary>
 
 **Homebrew (macOS / Linux):**
 ```bash
@@ -132,7 +132,7 @@ sudo rpm -i g8s_*_linux_amd64.rpm                         # RHEL/Fedora
 sudo apk add --allow-untrusted ./g8s_*_linux_amd64.apk    # Alpine
 ```
 
-**Via Go Toolchain (`go1.26.11`+) or From Source:**
+**Via Go Toolchain (`go1.26.12`+) or From Source:**
 ```bash
 go install github.com/tamld/g8s/cmd/g8s@latest
 
