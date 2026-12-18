@@ -138,6 +138,35 @@ func ResolveGitWorktreeAdminDir(worktreeDir string) string {
 // Prepare builds a scrubbed environment, isolated temporary/cache directories,
 // and an OS-enforced launch wrapper for cfg.
 func Prepare(cfg Config) (*PreparedLaunch, error) {
+	launch, err := prepare(cfg)
+	if !redirectsProviderHome(cfg.ProviderName) {
+		return launch, err
+	}
+	// The provider home holds credential copies: remove it on every exit,
+	// including failures after it was seeded (RunDir/tmp is not owned).
+	var home string
+	if base := strings.TrimSpace(cfg.RunDir); base != "" {
+		home = filepath.Join(base, providerHomeDirName)
+	} else if launch != nil && launch.TempDir != "" {
+		home = filepath.Join(launch.TempDir, providerHomeDirName)
+	}
+	if err != nil || launch == nil {
+		if home != "" {
+			removeAllLogged(home)
+		}
+		return launch, err
+	}
+	inner := launch.Cleanup
+	launch.Cleanup = func() {
+		if inner != nil {
+			inner()
+		}
+		removeAllLogged(home)
+	}
+	return launch, nil
+}
+
+func prepare(cfg Config) (*PreparedLaunch, error) {
 	if len(cfg.Argv) == 0 || strings.TrimSpace(cfg.Argv[0]) == "" {
 		return nil, errors.New("sandbox: empty argv")
 	}
@@ -157,12 +186,29 @@ func Prepare(cfg Config) (*PreparedLaunch, error) {
 		return nil, err
 	}
 
+	// Codex refuses a CODEX_HOME under TMPDIR, so the home sits beside the
+	// attempt tmp dir in RunDir (sandbox-writable); without a RunDir the
+	// owned tmp dir is the only writable base.
+	homeBase := strings.TrimSpace(cfg.RunDir)
+	if homeBase == "" {
+		homeBase = tmpDir
+	}
+	homeEnv, err := prepareProviderHome(cfg.ProviderName, homeBase)
+	if err != nil {
+		if ownTmp {
+			removeAllLogged(tmpDir)
+		}
+		return nil, err
+	}
+
 	sandboxID := "sbx-" + randomHex(8)
 	baseEnv := cfg.BaseEnv
 	if baseEnv == nil {
 		baseEnv = os.Environ()
 	}
-	env := ScrubEnv(baseEnv, cfg.TaskEnv, cfg.ProviderName, tmpDir, gocacheDir, sandboxID)
+	// TaskEnv is applied after the ambient env, so the home overrides win.
+	taskEnv := append(append([]string{}, cfg.TaskEnv...), homeEnv...)
+	env := ScrubEnv(baseEnv, taskEnv, cfg.ProviderName, tmpDir, gocacheDir, sandboxID)
 
 	reqPolicy := requestedPolicyFromConfig(cfg)
 
