@@ -366,7 +366,16 @@ func runSubmit(args []string) {
 		cat, _ := config.LoadDefaultCatalog()
 		var resolved string
 		if effectiveProvider != "" {
+			// #1066: a named provider uses only its own configured/catalog
+			// default. A model id from another provider is never inherited:
+			// with no default of its own, refuse here instead of failing
+			// (or silently mis-running) after a worker slot is spent.
 			resolved = config.ResolveProviderDefaultModel(manifest, cat, effectiveProvider)
+			if resolved == "" {
+				exitUsage("submit", "model", *traceID,
+					fmt.Sprintf("provider %q has no configured or catalog default model", effectiveProvider),
+					"Pass --model explicitly, or add a default for this provider in providers.json", *jsonl)
+			}
 		}
 		if resolved == "" && manifest != nil && len(manifest.Providers) > 0 {
 			resolved = config.ResolveProviderDefaultModel(manifest, cat, manifest.Providers[0].Name)
