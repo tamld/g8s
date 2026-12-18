@@ -3,6 +3,7 @@ package sandbox
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -59,7 +60,8 @@ func TestProviderHomeCodexSeedsOnlyAllowlist(t *testing.T) {
 		if err != nil {
 			t.Fatalf("seed %s missing: %v", rel, err)
 		}
-		if info.Mode().Perm() != 0o600 {
+		// Windows has no POSIX permission bits; Go reports 0666 there.
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 			t.Fatalf("seed %s mode=%v, want 0600", rel, info.Mode().Perm())
 		}
 	}
