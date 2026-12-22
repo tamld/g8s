@@ -14,6 +14,7 @@ The `g8s` binary is the self-describing, single entry point for task submission,
 | `G8S_POLICY` | Path to a supervisor policy file; see [policy.md](policy.md) | unset |
 | `G8S_PROVIDERS` | Path to custom provider configuration JSON file | `~/.config/g8s/providers.json` |
 | `G8S_IGNORED_WRITES` | `fail` makes git-ignored files written by a read-only attempt a contract violation. By default they are only reported as `ignored_paths_written` in the result, because the worktree is discarded | unset |
+| `G8S_SHARED_TREE_WRITES` | A read-only attempt of a provider without its own worktree (`agy`) runs in your checkout. If the checkout changes meanwhile, the attempt ends as a contract violation, because g8s cannot tell who wrote. `report` keeps the result and only lists the paths in `shared_tree_changes`. Use it when other processes edit the same checkout. Git-ignored files are not compared. | unset |
 
 ---
 
@@ -79,6 +80,7 @@ g8s submit \
 | :--- | :--- | :--- | :--- |
 | `--idempotency-key` | `string` | *(Required)* | Unique idempotency key. Resubmissions deduplicate atomically. |
 | `--prompt` | `string` | *(Required)* | Task prompt handed to the worker LLM. |
+| `--task-class` | `string` | `""` | Save a class for `g8s outcome record` and warn in `data.warnings` if the chosen provider and model are below its floor. Submission and routing stay unchanged. The effort hint `--class` is separate. |
 | `--role` | `string` | `"collector"` | Worker role contract (`collector`, `scout`, `mcp-mapper`, `summarizer`, `verifier`, `test-runner`). |
 | `--permission` | `string` | `"read_only"` | Permission profile (`read_only`, `automation_read`, `workspace_write`, `supplied_text`). |
 | `--add-dir` | `string` | `[cwd]` | Allowed filesystem directory (repeatable). Validated against forbidden paths. |
@@ -1499,6 +1501,39 @@ g8s quota --gate codex:5h:95 --need 10
 Exit codes: `0` go or snapshot printed, `1` stop, `2` usage error. A missing source, an unknown window and a sample older than `--max-age` are all a stop.
 
 Environment: `OPENCODE_GO_PLAN` (default `go`), and `OPENCODE_GO_RENEW_DAY`, the day of the month the plan renews. Without the renewal day there is no `monthly` window for opencode.
+
+---
+
+### 54. `g8s outcome`
+
+Record a supervisor's verification, compare two versions of a prompt, or check a prompt before submitting it. All five commands support `--json`.
+
+```sh
+g8s submit --task-class extraction --idempotency-key example-1 --provider openai --model gpt-4o --prompt-file brief.txt --json
+g8s outcome record --task "$TASK_ID" --verdict fail --missed owner,date --wrong-form tags --explicit-packet --note "Tags were strings" --json
+g8s outcome record --task "$OTHER_TASK_ID" --class extraction --verdict pass --cost-unit usd --cost-window api --cost-value 0.02
+g8s outcome list --class extraction --limit 50 --json
+g8s outcome attribute --class extraction --light-model "$LIGHT" --strong-model "$STRONG" \
+  --vague "$VAGUE_FINGERPRINT" --explicit "$EXPLICIT_FINGERPRINT" --json
+g8s outcome floors --class extraction --misses 3 --json
+g8s outcome lint --prompt-file brief.txt --json
+```
+
+**Recording outcomes.** Use the submitted task ID. The stored request supplies provider, model, effort and the default task class. Pass `--class` to override it or supply a missing class. The ledger at `<stateDir>/outcomes.jsonl` stores the prompt's SHA-256 fingerprint after normalizing CRLF and trimming trailing whitespace. For redacted tasks it uses the stored prompt hash. Keep prompt text out of `--note`.
+
+A `fail` needs at least one comma-separated field name in `--missed` or `--wrong-form`. Use the latter for correct content in the wrong format. A `pass` accepts neither. Mark the more specific prompt with `--explicit-packet`. Use `--attribution packet`, `capability` or `unknown` (default). Optional costs need all three flags and a finite, non-negative value. Pair `usd` with `api`, or `window_pct` with `5h`, `week` or `month`. The ledger preserves the original unit.
+
+**Comparisons and floors.** `list` returns the newest 50 entries by default. Copy the two `packet_fingerprint` values into `attribute`. It uses the newest verification for each model and fingerprint in the class. A run with only form errors points to the packet. Next, a light model failure and strong model pass on the explicit packet point to capability. Otherwise, identical nonempty sets of missed fields on the same packet point to the packet. Inconclusive results include missing comparisons in `next_runs`. This command never starts tasks or changes recorded attributions.
+
+`floors` shows provider and model pairs with at least three capability failures in a class since their last verified pass. A pass clears that count. Packet and unknown failures do not count. Both `list` and `floors` accept an optional `--class` filter. Changing `--misses` affects only that report.
+
+**Prompt checks.** `lint` reads stdin when the file is omitted. It uses local text patterns and exits 1 for warnings or 0 for a clean prompt.
+
+| Rule | What triggers it |
+| --- | --- |
+| `no-file` | No path separator with a name or filename with an extension. |
+| `no-schema` | No JSON schema mention, example object or array, or explicit output shape such as a table or JSON array. |
+| `open-list` | A list, enumeration or array request lacks a value type, example or one-per-line instruction. |
 
 ---
 

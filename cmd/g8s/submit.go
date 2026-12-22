@@ -63,6 +63,7 @@ func runSubmit(args []string) {
 	blastRadiusFlag := fs.String("blast-radius", "", "declared blast radius (low|medium|high)")
 	locEstimateFlag := fs.Int("loc-estimate", 0, "declared LOC estimate (positive int)")
 	classFlag := fs.String("class", "", "explicit effort class hint (e.g. docs, test, feature, discovery)")
+	taskClass := fs.String("task-class", "", "task class for verified outcomes and model floor warnings")
 	premiseCheck := fs.Bool("premise-check", false, "run the DELTA-42 premise gate on the brief and refuse contradicted premises (E_PREMISE_CONTRADICTED)")
 	premiseRepo := fs.String("premise-repo", "", "repository root for --premise-check probes (defaults to the working directory)")
 	overrideReason := fs.String("override-reason", "", "explicit operator reason to dispatch despite contradicted premises (recorded in the event log)")
@@ -780,6 +781,10 @@ func runSubmit(args []string) {
 		"actor":        *actor,
 		"effort_class": className,
 		"routed_lane":  string(routedLane),
+	}
+	if class := strings.TrimSpace(*taskClass); class != "" {
+		payloadMap["task_class"] = class
+		warnings = appendOutcomeWarning(warnings, class, effectiveProvider, effectiveModel)
 	}
 	if effectiveToolPolicy != "" {
 		payloadMap["tool_policy"] = effectiveToolPolicy

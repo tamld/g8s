@@ -179,6 +179,33 @@ func TestWorkerCLIAffinity_SerialOnce(t *testing.T) {
 	checkTaskUntouched(t, dbPath, idB2)
 }
 
+func TestWorkerCLIReadsWorkerContextFromProviderConfig(t *testing.T) {
+	_, run, dbPath := workerAffinityEnv(t)
+	repo := initGitRepo(t)
+	configPath := filepath.Join(filepath.Dir(dbPath), "config", "providers.json")
+	const providerConfig = `{"providers":[{"class":"platform_dispatch","name":"codex","models":[{"id":"model-1"}],"worker_context":{"charter":"missing.md"}}]}`
+	if err := os.WriteFile(configPath, []byte(providerConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	taskID := submitAffinityTaskCLI(t, run, "worker-context-cli", "codex", "model-1", 10)
+	cmd := run(repo, "worker", "--once", "--provider", "codex", "--json")
+	cmd.Env = append(cmd.Env, "G8S_STATE_DIR="+filepath.Join(filepath.Dir(dbPath), "state"))
+	out, err := cmd.CombinedOutput()
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+		t.Fatalf("worker should exit 1 on a missing charter, got %v\n%s", err, out)
+	}
+	db, err := sql.Open("sqlite", pathutil.SQLiteURI(dbPath, "mode=ro"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var code string
+	err = db.QueryRowContext(context.Background(), `SELECT json_extract(result_json, '$.code') FROM tasks WHERE task_id = ?`, taskID).Scan(&code)
+	if err != nil || code != "E_WORKER_CONTEXT_CHARTER_MISSING" {
+		t.Fatalf("persisted error code = %q, %v\n%s", code, err, out)
+	}
+}
+
 // TestWorkerCLIAffinity_MismatchRemainsQueued tests that when a worker starts with
 // affinity matching zero queued tasks, it immediately exits drained without claiming
 // or touching existing queued tasks.
