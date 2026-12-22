@@ -498,6 +498,7 @@ features:
       - "DELTA-48"
     code_paths:
       - "internal/provider/**"
+      - "internal/quota/**"
       - "internal/config/**"
       - "internal/conv/**"
       - "internal/reflex/**"
@@ -509,12 +510,14 @@ features:
     collision_domain: "llm-provider"
     owned_paths:
       - "internal/provider/**"
+      - "internal/quota/**"
       - "internal/config/**"
       - "internal/conv/**"
       - "internal/reflex/**"
       - "internal/contextpack/**"
       - "cmd/jevtriage/**"
       - "cmd/g8s/llm_call*.go"
+      - "cmd/g8s/quota*.go"
       - "cmd/g8s/context_pack*.go"
       - "cmd/g8s/providers_conformance*.go"
       - ".g8s/provider-conformance.yml"
@@ -533,6 +536,7 @@ features:
     interfaces:
       cli:
         - "llm-call"
+        - "quota"
         - "providers"
         - "reflex"
         - "context-pack"
@@ -548,6 +552,7 @@ features:
       go_packages:
         - "internal/provider"
         - "internal/provider/conformance"
+        - "internal/quota"
         - "internal/config"
         - "internal/conv"
         - "internal/reflex"
@@ -1057,6 +1062,7 @@ features:
       - "!cmd/g8s/charter*.go"
       - "!cmd/g8s/search*.go"
       - "!cmd/g8s/llm_call*.go"
+      - "!cmd/g8s/quota*.go"
       - "!cmd/g8s/reach*.go"
       - "!cmd/g8s/context_pack*.go"
       - "!cmd/g8s/providers_conformance*.go"
