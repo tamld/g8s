@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -89,12 +90,28 @@ func TestSubstituteEffortArgv(t *testing.T) {
 		want   []string
 	}{
 		{"high", []string{"tool", "-c", "fixed", "p/m#high", "--other", "high", prompt}},
-		{"", []string{"tool", "-c", "fixed", "--other", prompt}},
+		{"", []string{"tool", "-c", "fixed", "p/m", prompt}},
 	} {
 		tmpl := []string{"tool", "-c", "fixed", "{model}#{effort}", "--other", "{effort}", "{prompt}"}
 		got := SubstituteTemplate(tmpl, prompt, "p/m", "", tt.effort)
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("argv = %q, want %q", got, tt.want)
+		}
+	}
+}
+
+// Without an effort, a custom template keeps its model and leaves no flag that
+// would swallow the next argument.
+func TestExpandWithoutEffortKeepsArgvAligned(t *testing.T) {
+	for _, tc := range []struct{ tmpl, want string }{
+		{"cli --model {model}#{effort} {prompt}", "cli --model m p"},
+		{"cli --variant {effort} {prompt}", "cli p"},
+		{"cli -c level={effort} {prompt}", "cli p"},
+		{"cli --json {prompt}", "cli --json p"},
+	} {
+		got := strings.Join(SubstituteTemplate(strings.Fields(tc.tmpl), "p", "m", "1s"), " ")
+		if got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.tmpl, got, tc.want)
 		}
 	}
 }

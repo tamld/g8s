@@ -78,8 +78,12 @@ func (cli *cliInvocation) variant(model string) string {
 func (cli *cliInvocation) expand(tmpl []string, prompt, model, timeout string) []string {
 	out := make([]string, 0, len(tmpl))
 	for i, part := range tmpl {
+		if cli.effort == "" && strings.HasPrefix(part, "{model}") {
+			// The base model must survive a missing variant.
+			part = strings.TrimSuffix(part, "#{effort}")
+		}
 		if cli.effort == "" && strings.Contains(part, "{effort}") {
-			if i > 0 && (tmpl[i-1] == "-c" || tmpl[i-1] == "--effort") {
+			if i > 0 && (tmpl[i-1] == "-c" || part == "{effort}" && strings.HasPrefix(tmpl[i-1], "-")) {
 				out = out[:len(out)-1]
 			}
 			continue

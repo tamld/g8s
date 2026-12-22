@@ -41,7 +41,7 @@ func (p ProviderEntry) modelEffortStyle(model, base string) string {
 			return m.EffortStyle
 		case m.EffortStyle == EffortStyleBakedName && strings.EqualFold(bakedBase(m.ID), bakedBase(base)):
 			style = EffortStyleBakedName
-		case strings.HasSuffix(m.ID, "*") && strings.HasPrefix(strings.ToLower(base), strings.ToLower(strings.TrimSuffix(m.ID, "*"))):
+		case style != EffortStyleBakedName && strings.HasSuffix(m.ID, "*") && strings.HasPrefix(strings.ToLower(base), strings.ToLower(strings.TrimSuffix(m.ID, "*"))):
 			style = m.EffortStyle
 		}
 	}

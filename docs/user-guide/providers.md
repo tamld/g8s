@@ -74,7 +74,7 @@ The worker expands each argument directly, without a shell. For example, this Co
 }
 ```
 
-Use `["--effort", "{effort}"]` for a CLI that takes a separate flag and value. If the worker has no level to pass, it drops each argument containing `{effort}` and any immediately preceding `-c` or `--effort`. This also applies to models with style `baked-name` or `none`.
+Use `["--effort", "{effort}"]` for a CLI that takes a separate flag and value. If the worker has no level to pass, it drops each argument containing `{effort}` together with the flag directly before it (`-c`, or any flag whose whole value is `{effort}`). `{model}#{effort}` becomes `{model}`. This also applies to models with style `baked-name` or `none`.
 
 Leaving `{effort}` out of a custom template keeps its effort settings unchanged. Omit `args` to use the [built-in CLI mappings](effort.md#how-workers-pass-effort-to-clis).
 
