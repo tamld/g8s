@@ -138,6 +138,7 @@ type DiffFirewallOptions struct {
 	// ignoredWrites, when set, receives the git-ignored paths that a read
 	// attempt wrote inside its throwaway worktree, instead of failing on them.
 	ignoredWrites *[]string
+	workerContext *workerContextEvidence
 }
 
 var exemptCLIRuntimeDirs = []string{
@@ -299,6 +300,9 @@ func parsePorcelainZRecords(out []byte, worktreeDir, permission string, opts Dif
 		if xy == "!!" && opts.BaselineIgnored != nil && ignoredFileUnchanged(worktreeDir, relSlash, opts.BaselineIgnored) {
 			continue
 		}
+		if opts.workerContext != nil && opts.workerContext.allowsWorktreeStatus(relSlash, xy) {
+			continue
+		}
 
 		// Tool-owned ephemeral directories get no exemption when ClaimBinding is
 		// active, on tracked/renamed entries, or for .g8s governance paths (F01).
@@ -365,6 +369,17 @@ func VerifyWorktreeDiffScopeWithOptions(worktreeDir, permission string, allowedP
 	touched, perr := parsePorcelainZRecords(out, dir, permission, opts)
 	if perr != nil {
 		return nil, perr
+	}
+	if opts.workerContext != nil {
+		changed, err := opts.workerContext.checkWorktree(dir)
+		if err != nil {
+			return nil, fmt.Errorf("E_DIFF_FIREWALL_UNVERIFIABLE: verify worker context: %w", err)
+		}
+		for _, path := range changed {
+			if !slices.Contains(touched, path) {
+				touched = append(touched, path)
+			}
+		}
 	}
 	if claim != nil {
 		var violations []string

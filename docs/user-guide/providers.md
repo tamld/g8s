@@ -62,6 +62,7 @@ Each element in the `providers` array is a `ProviderEntry` conforming to the two
 | `slots` | `int` | `api_call` | Maximum concurrent execution capacity for proxy calls. | Must be `>= 1` for `api_call`. Ignored for `platform_dispatch`. |
 | `effort_style` | `string` | Optional | Default style for a `platform_dispatch` provider. A model can override it. | Same values as the model field below. |
 | `args` | `array` | Optional | CLI invocation template for `platform_dispatch` binaries. | Each string is one argv element. Supports `{prompt}`, `{model}`, `{timeout}` and `{effort}`. |
+| `worker_context` | `object` | Optional | Replaces the repository's agent instruction files with a short charter for `read_only` and `supplied_text` attempts: `{"charter": "worker-charter.md", "strip": ["AGENTS.md"]}`. | `charter` is resolved from the directory of the providers file. `strip` accepts top-level names only and defaults to `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude`. The attempt runs in a throwaway worktree, so it sees committed files only. A missing charter fails with `E_WORKER_CONTEXT_CHARTER_MISSING`. |
 | `enforcement` | `string` | Optional | Who enforces `read_only` for a `platform_dispatch` CLI: `external-cli` (default, nobody) or `in-process` (the CLI does). | A `read_only` task for a custom `external-cli` provider is refused with `E_READ_ONLY_UNENFORCEABLE`. codex, cursor, opencode, commandcode and qwen run in a throwaway worktree instead. |
 
 ### Passing effort through a custom CLI template

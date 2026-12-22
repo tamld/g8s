@@ -58,6 +58,37 @@ type ProviderEntry struct {
 	// are substituted verbatim into the exec argv; templates never
 	// originate from task payloads.
 	Args []string `json:"args,omitempty"`
+
+	WorkerContext *WorkerContext `json:"worker_context,omitempty"`
+}
+
+// WorkerContext installs a task-only charter in ephemeral worker worktrees.
+// Relative charter paths are resolved against the provider config directory.
+type WorkerContext struct {
+	Charter string   `json:"charter"`
+	Strip   []string `json:"strip"`
+}
+
+// StripPaths returns the configured paths, defaulting only when strip is nil.
+func (c WorkerContext) StripPaths() []string {
+	if c.Strip != nil {
+		return c.Strip
+	}
+	return []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md", ".claude"}
+}
+
+func (c WorkerContext) Validate() error {
+	if strings.TrimSpace(c.Charter) == "" {
+		return errors.New("worker_context.charter is required")
+	}
+	for _, name := range c.StripPaths() {
+		if !filepath.IsLocal(name) || name == "." || name == ".." ||
+			strings.ContainsAny(name, "/\\:\x00") || strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") ||
+			strings.EqualFold(name, ".git") {
+			return fmt.Errorf("worker_context.strip: %q must name a top-level worktree entry outside Git metadata", name)
+		}
+	}
+	return nil
 }
 
 const (
@@ -360,6 +391,19 @@ func Load(path string) (*File, error) {
 	for i, p := range f.Providers {
 		if p.Class != classAPICall && (p.TLSIssuerAllow != nil || p.TLSIssuerDeny != nil) {
 			return nil, fmt.Errorf("provider %d (%s): tls_issuer_allow and tls_issuer_deny require an api_call provider", i, p.Name)
+		}
+		if c := p.WorkerContext; c != nil {
+			if err := c.Validate(); err != nil {
+				return nil, fmt.Errorf("provider %d (%s): %w", i, p.Name, err)
+			}
+			c.Strip = c.StripPaths()
+			if !filepath.IsAbs(c.Charter) {
+				charter, err := filepath.Abs(filepath.Join(filepath.Dir(path), c.Charter))
+				if err != nil {
+					return nil, fmt.Errorf("provider %d (%s): resolve worker_context.charter: %w", i, p.Name, err)
+				}
+				c.Charter = charter
+			}
 		}
 		if p.EffectiveEnforcement() != EnforcementExternalCLI && p.EffectiveEnforcement() != EnforcementInProcess {
 			return nil, fmt.Errorf("provider %d (%s): unknown enforcement %q (want external-cli or in-process)", i, p.Name, p.Enforcement)

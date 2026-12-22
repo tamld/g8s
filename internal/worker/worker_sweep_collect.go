@@ -429,6 +429,7 @@ func (s *Supervisor) collect(
 		return s.snapshot(ctx, taskID, runDir, promptPath)
 	case reason == "cancelled":
 		env := outcomeEnvelope(false, "cancelled", stdoutText, stderrText)
+		req.workerContext.attach(env)
 		// #988: cancelled is a terminal ok=false outcome — carry the typed
 		// failure pair so downstream consumers can route on it.
 		env["code"] = "E_TASK_CANCELLED"
@@ -465,6 +466,7 @@ func (s *Supervisor) collect(
 		s.recordAttemptModelOutcome(taskID, req, false, durationSec, 0, "cancelled by orchestrator", false)
 	case reason == "timeout":
 		env := outcomeEnvelope(false, "timeout", stdoutText, stderrText)
+		req.workerContext.attach(env)
 		// #988: timeout is a terminal ok=false outcome — carry the typed
 		// failure pair so downstream consumers can route on it.
 		env["code"] = "E_TASK_TIMEOUT"
@@ -501,6 +503,7 @@ func (s *Supervisor) collect(
 		s.recordAttemptModelOutcome(taskID, req, false, durationSec, 0, "execution deadline exceeded", false)
 	case reason == "invalid_timeout":
 		env := outcomeEnvelope(false, "invalid_result", stdoutText, stderrText)
+		req.workerContext.attach(env)
 		// #988: typed failure pair for the invalid-timeout terminal outcome.
 		env["code"] = "E_TASK_INVALID_TIMEOUT"
 		env["error"] = "task requested an invalid execution timeout"
@@ -519,18 +522,19 @@ func (s *Supervisor) collect(
 		if fenceErr == "" {
 			fenceErr = "claim fence renewal refused"
 		}
-		result := mustJSON(map[string]any{
+		result := map[string]any{
 			"ok":     false,
 			"status": "claim_refused_fence",
 			"code":   "E_CLAIM_FENCE_STALE",
 			"error":  fenceErr,
 			"reason": fenceErr,
-		})
+		}
+		req.workerContext.attach(result)
 		s.ingestTrace(telemetry.TraceEventTaskFailed, taskID, &code, fenceErr, map[string]any{
 			"code": "E_CLAIM_FENCE_STALE",
 		})
 		_, ferr := s.finishAttempt(taskID, workerID, token, controlplane.FinishAttemptParams{
-			Result:    result,
+			Result:    mustJSON(result),
 			Success:   false,
 			Retryable: false,
 			Err:       fenceErr,
@@ -735,6 +739,7 @@ func (s *Supervisor) collect(
 					BaselineIgnored: baselineIgnored,
 					CheckIgnored:    true,
 					ignoredWrites:   ignoredWriteSink(permission, &ignoredWrites),
+					workerContext:   req.workerContext,
 				})
 			}
 			wr.IgnoredWrites = newPathSummary(ignoredWrites)
@@ -852,6 +857,7 @@ func (s *Supervisor) collect(
 		hasContractViolation := len(wr.ContractViolation) > 0 || !contractValidation.Valid
 		var m map[string]any
 		if err := json.Unmarshal(resultJSON, &m); err == nil {
+			req.workerContext.attach(m)
 			if req.EffortClass != "" {
 				m["effort_class"] = req.EffortClass
 			}
