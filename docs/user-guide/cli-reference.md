@@ -11,6 +11,7 @@ The `g8s` binary is the self-describing, single entry point for task submission,
 | `G8S_DB` | Path to SQLite control-plane database (receipts live in sibling receipts.db) | `~/.local/state/g8s/g8s.db` |
 | `AGY_BIN` | Explicit worker binary path (overrides PATH lookup) | Resolved from `PATH` |
 | `G8S_PROVIDERS_CONFIG` | Path to custom provider configuration JSON file; wins over `G8S_PROVIDERS` in every command | unset |
+| `G8S_POLICY` | Path to a supervisor policy file; see [policy.md](policy.md) | unset |
 | `G8S_PROVIDERS` | Path to custom provider configuration JSON file | `~/.config/g8s/providers.json` |
 | `G8S_IGNORED_WRITES` | `fail` makes git-ignored files written by a read-only attempt a contract violation. By default they are only reported as `ignored_paths_written` in the result, because the worktree is discarded | unset |
 
@@ -82,6 +83,9 @@ g8s submit \
 | `--permission` | `string` | `"read_only"` | Permission profile (`read_only`, `automation_read`, `workspace_write`, `supplied_text`). |
 | `--add-dir` | `string` | `[cwd]` | Allowed filesystem directory (repeatable). Validated against forbidden paths. |
 | `--receipt-id` | `string` | `""` | Write Receipt ID (mandatory when `--permission workspace_write`). |
+| `--policy` | `string` | `""` | Extra policy file, checked in addition to `G8S_POLICY` and the `policy_file` setting. See [policy.md](policy.md). |
+| `--author-model` | `string` | `""` | Model that produced the work this task reviews. |
+| `--author-family` | `string` | `""` | Vendor family that produced the work this task reviews. |
 | `--parent-task-id`| `string` | `""` | Parent task ID for subtask lineage tracking and tree queries. |
 | `--skip-permissions`| `bool` | `false` | Bypass permission checks (allowed only if permission profile permits). |
 | `--allow-worker-commit` | `bool` | `false` | Opt in to the ADR-0041 worker git-commit proxy (`allow_worker_commit` in task payload). Commit-only: `git fetch`/`git push` remain supervisor-owned. Requires `--permission workspace_write` (rejected for `read_only` and other profiles). |
@@ -854,6 +858,7 @@ g8s service install
 | Key | Description |
 | :--- | :--- |
 | `default_provider` | Default target provider for dispatch executions and queue submissions. |
+| `policy_file` | Supervisor policy file checked before every dispatch; see [policy.md](policy.md). |
 | `default_model` | Default target model identifier for dispatch executions. |
 | `default_role` | Default worker role profile for submitted tasks. |
 | `default_timeout` | Default maximum execution duration for tasks (e.g. `60s`, `5m`). |
@@ -1004,6 +1009,7 @@ g8s blind-verify \
 | `--model` | `string` | `"fast-agent"` | Verifier model identifier |
 | `--effort` | `string` | `"low"` | Reasoning effort level for verifier |
 | `--provider` | `string` | `"9router"` | Provider for verifier model |
+| `--author-model` | `string` | `""` | Model that produced the diff; a policy can require it. |
 | `--author-family` | `string` | `""` | Optional author model family slug (`google`, `nvidia`, `anthropic`, `openai`, etc.) to enforce disjoint `S3-A` verification |
 | `--max-tokens` | `int` | `4096` | Max output tokens for verifier response |
 | `--timeout` | `duration` | `"180s"` | Verification timeout |

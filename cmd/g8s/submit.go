@@ -49,6 +49,9 @@ func runSubmit(args []string) {
 	allowDegradedSandbox := fs.Bool("allow-degraded-sandbox", false, "explicit operator opt-in (issue #971 WP1): let this task run below kernel_enforced containment when the host lacks a sandbox backend — the attempt envelope records sandbox_degraded instead of being refused (E_SANDBOX_DEGRADED_NOT_ALLOWED); relevant to workspace_write")
 	toolPolicy := fs.String("tool-policy", "", "model tool policy (default|none)")
 	timeout := fs.String("timeout", "30s", "execution window for the worker (e.g. 900s, 15m; bare integer is treated as seconds)")
+	policyFlag := fs.String("policy", "", "extra policy file; it is checked in addition to G8S_POLICY and the policy_file setting")
+	authorModel := fs.String("author-model", "", "model that produced the work this task reviews")
+	authorFamily := fs.String("author-family", "", "vendor family that produced the work this task reviews")
 	receiptID := fs.String("receipt-id", "", "write receipt ID (required for workspace_write)")
 	parentTaskID := fs.String("parent-task-id", "", "parent task ID for subtask lineage tracking")
 	skipPermissions := fs.Bool("skip-permissions", false, "bypass permission checks if permitted by profile")
@@ -847,6 +850,12 @@ func runSubmit(args []string) {
 	if conformanceOverride != nil {
 		payloadMap["conformance_override"] = conformanceOverride
 	}
+	if *authorModel != "" {
+		payloadMap["author_model"] = *authorModel
+	}
+	if *authorFamily != "" {
+		payloadMap["author_family"] = *authorFamily
+	}
 	payload, err := json.Marshal(payloadMap)
 	if err != nil {
 		exitRuntime("submit", "", *traceID, cli.CodeRuntime, err, "Failed to serialize task payload", *jsonl)
@@ -901,9 +910,10 @@ func runSubmit(args []string) {
 		Permission:     *permission,
 		Timeout:        *timeout,
 		AddDirs:        dirs,
+		PolicyFile:     *policyFlag,
 	})
 	if err != nil {
-		exitRuntime("submit", "", *traceID, cli.CodeRuntime, err, "Failed to submit task", *jsonl)
+		exitSubmitError("submit", *traceID, err, "Failed to submit task", *jsonl)
 	}
 	if premiseResult != nil && premiseResult.Overridden {
 		if logErr := recordPremiseOverride(context.Background(), store, task.TaskID, *actor, premiseResult, *overrideReason); logErr != nil {

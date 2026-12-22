@@ -432,7 +432,7 @@ func (s *Server) submitTool(ctx context.Context, args json.RawMessage) (any, *js
 		AddDirs:        a.AddDirs,
 	})
 	if err != nil {
-		return nil, &jsonRPCError{Code: codeInternal, Message: err.Error()}
+		return nil, policyError(err)
 	}
 	return map[string]any{"task_id": task.TaskID, "state": task.State, "deduplicated": task.Deduplicated}, nil
 }

@@ -5,17 +5,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/tamld/g8s/internal/cli"
-	"github.com/tamld/g8s/internal/pathutil"
 	"github.com/tamld/g8s/internal/quota"
 )
 
@@ -52,7 +47,7 @@ func runQuota(args []string) {
 		exitUsage("quota", "", *traceID, "--need takes 0 to 100 together with --gate, --max-age must be positive, and no other argument is allowed", quotaUsage, *jsonl)
 	}
 
-	env := quotaEnv()
+	env := quota.HostEnv()
 	ctx, cancel := context.WithTimeout(context.Background(), quotaTimeout)
 	defer cancel()
 	snaps := make([]quota.Snapshot, 0, len(names))
@@ -107,40 +102,4 @@ func formatQuota(snaps []quota.Snapshot, now time.Time) string {
 		}
 	}
 	return b.String()
-}
-
-func quotaEnv() quota.Env {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = "" // every probe then reports a missing source
-	}
-	return quota.Env{
-		Home:     home,
-		CacheDir: filepath.Join(pathutil.DefaultStateDir(), "quota"),
-		Now:      time.Now,
-		Getenv:   os.Getenv,
-		Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
-			return exec.CommandContext(ctx, name, args...).Output()
-		},
-		Fetch: fetchPublic,
-	}
-}
-
-func fetchPublic(ctx context.Context, url string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "g8s-quota/1.0")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s returned HTTP %d", url, resp.StatusCode)
-	}
-	return io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 }

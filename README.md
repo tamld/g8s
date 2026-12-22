@@ -260,6 +260,7 @@ g8s/
 │   ├── mesh/ — implements peer-to-peer coordinator claim fencing, keepalive leases, and message transport across federated g8s nodes (DELTA-46)
 │   ├── orchestrator/ — implements the Brain→Worker fan-out layer that sits on top of internal/dispatch (the AGY CLI adapter, one backend among many) and internal/controlplane (SQLite WAL task store)
 │   ├── pathutil/ — provides cross-platform path resolution for g8s data, configuration, cache, and state files across Windows, Linux, and macOS
+│   ├── policy/ — holds a supervisor's dispatch rules as data and checks them before any work starts
 │   ├── premise/ — implements the DELTA-42 Premise Challenge & Sycophancy Gate: it decomposes an operator request or supervisor brief into atomic claims and classifies each claim into an evidence tier
 │   ├── process/ — provides cross-platform process discovery, inspection, and termination primitives for g8s lifecycle management per DEBT-36
 │   ├── provenance/ — implements per-message provenance classification for coordinator input streams (issue #977 PR-2 — the labeling half of the Context Authority Firewall; threat model docs/security/context-authority-firewall-threat-model.md §4 step 1, vector V5 "summary losing provenance")
