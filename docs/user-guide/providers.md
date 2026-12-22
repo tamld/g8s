@@ -23,7 +23,7 @@ Under **DELTA-10**, `providers.json` serves as the Single Source of Truth (SSoT)
 
 The provider registry file is evaluated with the following precedence:
 
-1. **Environment Variable Override**: `G8S_PROVIDERS` (points to an explicit file path).
+1. **Environment Variable Override**: `G8S_PROVIDERS_CONFIG`, then `G8S_PROVIDERS` (points to an explicit file path).
 2. **Default Location**: `~/.config/g8s/providers.json` (canonical operator configuration).
 
 The configuration file is read at startup by:

@@ -10,6 +10,7 @@ The `g8s` binary is the self-describing, single entry point for task submission,
 | :--- | :--- | :--- |
 | `G8S_DB` | Path to SQLite control-plane database (receipts live in sibling receipts.db) | `~/.local/state/g8s/g8s.db` |
 | `AGY_BIN` | Explicit worker binary path (overrides PATH lookup) | Resolved from `PATH` |
+| `G8S_PROVIDERS_CONFIG` | Path to custom provider configuration JSON file; wins over `G8S_PROVIDERS` in every command | unset |
 | `G8S_PROVIDERS` | Path to custom provider configuration JSON file | `~/.config/g8s/providers.json` |
 
 ---

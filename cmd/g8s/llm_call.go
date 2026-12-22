@@ -353,13 +353,7 @@ func runLLMCall(args []string) {
 		timeoutDur = 60 * time.Second
 	}
 
-	providersPath := os.Getenv("G8S_PROVIDERS")
-	if providersPath == "" {
-		home, _ := os.UserHomeDir()
-		if home != "" {
-			providersPath = filepath.Join(home, ".config", "g8s", "providers.json")
-		}
-	}
+	providersPath := config.ProvidersPath()
 	var cfgFile *config.File
 	if providersPath != "" {
 		if _, statErr := os.Stat(providersPath); statErr == nil {

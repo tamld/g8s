@@ -609,13 +609,7 @@ func runWorker(args []string) {
 	var platformDispatchNames []string
 	apiCallNames := map[string]bool{}
 
-	providersPath := os.Getenv("G8S_PROVIDERS")
-	if providersPath == "" {
-		home, _ := os.UserHomeDir()
-		if home != "" {
-			providersPath = filepath.Join(home, ".config", "g8s", "providers.json")
-		}
-	}
+	providersPath := config.ProvidersPath()
 	if providersPath != "" {
 		if _, statErr := os.Stat(providersPath); statErr == nil {
 			cfgFile, loadErr := config.Load(providersPath)
