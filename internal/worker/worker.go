@@ -103,6 +103,7 @@ type taskRequest struct {
 	ToolPolicy            string `json:"tool_policy,omitempty"`
 	ToolPolicyEvidenceLog string `json:"-"`
 	workerContext         *workerContextEvidence
+	treeBaseline          *treeBaseline
 
 	// AllowWorkerCommit opts in to harness-side git commit proxy (#822 option 3).
 	AllowWorkerCommit bool `json:"allow_worker_commit,omitempty"`
@@ -427,6 +428,7 @@ type workerResult struct {
 	Reason                  string                          `json:"reason,omitempty"`
 	Summary                 string                          `json:"summary,omitempty"`
 	IgnoredWrites           *pathSummary                    `json:"ignored_paths_written,omitempty"`
+	TreeWrites              *pathSummary                    `json:"shared_tree_changes,omitempty"`
 	Response                string                          `json:"response,omitempty"`
 	ContractViolation       json.RawMessage                 `json:"contract_violation,omitempty"`
 	Usage                   *agyUsage                       `json:"usage,omitempty"`
@@ -984,6 +986,8 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 	var baselineIgnored map[string]IgnoredFileStamp
 	if isolatedWorktreeDir != "" {
 		baselineIgnored, _ = SnapshotIgnoredFiles(isolatedWorktreeDir)
+	} else if isDiffFirewallReadPermission(req.Permission) {
+		req.treeBaseline = newTreeBaseline(ctx, spawnDir, filepath.Dir(runDir))
 	}
 	child, spawnErr := s.runner.Spawn(SpawnOptions{
 		Argv:       childArgv,

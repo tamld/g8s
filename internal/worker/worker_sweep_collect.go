@@ -716,6 +716,14 @@ func (s *Supervisor) collect(
 			finishErr = firstNonEmpty(wr.Reason, wr.Status, "failed")
 		}
 
+		if req.treeBaseline != nil {
+			changes, violation := req.treeBaseline.verify(context.WithoutCancel(ctx))
+			if success && violation != nil {
+				wr, success, finishErr = *violation, false, violation.Reason
+			}
+			wr.TreeWrites = changes
+		}
+
 		// #346: consume the delegated-write receipt exactly once when the
 		// scoped write attempt succeeded — before the attempt is finished.
 		// A replay by a different task is a hard, non-retryable failure.

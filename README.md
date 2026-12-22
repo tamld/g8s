@@ -259,6 +259,7 @@ g8s/
 │   ├── memory/ — provides a unified memory facade across working, episodic, semantic, and capability storage tiers
 │   ├── mesh/ — implements peer-to-peer coordinator claim fencing, keepalive leases, and message transport across federated g8s nodes (DELTA-46)
 │   ├── orchestrator/ — implements the Brain→Worker fan-out layer that sits on top of internal/dispatch (the AGY CLI adapter, one backend among many) and internal/controlplane (SQLite WAL task store)
+│   ├── outcome/ — records verified worker outcomes and compares packet and model failures
 │   ├── pathutil/ — provides cross-platform path resolution for g8s data, configuration, cache, and state files across Windows, Linux, and macOS
 │   ├── policy/ — holds a supervisor's dispatch rules as data and checks them before any work starts
 │   ├── premise/ — implements the DELTA-42 Premise Challenge & Sycophancy Gate: it decomposes an operator request or supervisor brief into atomic claims and classifies each claim into an evidence tier

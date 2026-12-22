@@ -78,7 +78,7 @@ func (cli *cliInvocation) variant(model string) string {
 func (cli *cliInvocation) expand(tmpl []string, prompt, model, timeout string) []string {
 	out := make([]string, 0, len(tmpl))
 	for i, part := range tmpl {
-		if cli.effort == "" && strings.HasPrefix(part, "{model}") {
+		if cli.effort == "" && strings.Contains(part, "{model}") {
 			// The base model must survive a missing variant.
 			part = strings.TrimSuffix(part, "#{effort}")
 		}
@@ -98,10 +98,9 @@ func (cli *cliInvocation) expand(tmpl []string, prompt, model, timeout string) [
 		case "{timeout}":
 			part = timeout
 		default:
-			if strings.Contains(part, "{effort}") {
-				part = strings.NewReplacer("{model}", model, "{effort}", cli.effort).Replace(part)
-				cli.passed = true
-			}
+			// Only flags that contain a placeholder: the prompt is never joined.
+			cli.passed = cli.passed || strings.Contains(part, "{effort}")
+			part = strings.NewReplacer("{model}", model, "{effort}", cli.effort).Replace(part)
 		}
 		out = append(out, part)
 	}

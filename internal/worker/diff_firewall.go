@@ -165,6 +165,10 @@ func isExemptEphemeralRuntimePath(relSlash, permission string) bool {
 }
 
 func stampIgnoredFile(absPath string) (IgnoredFileStamp, bool) {
+	return stampFile(absPath, maxIgnoredHashBytes)
+}
+
+func stampFile(absPath string, maxHashBytes int64) (IgnoredFileStamp, bool) {
 	fi, err := os.Lstat(absPath)
 	if err != nil || fi.IsDir() {
 		return IgnoredFileStamp{}, false
@@ -173,7 +177,7 @@ func stampIgnoredFile(absPath string) (IgnoredFileStamp, bool) {
 		Size:        fi.Size(),
 		ModTimeNano: fi.ModTime().UnixNano(),
 	}
-	if fi.Mode().IsRegular() && fi.Size() <= maxIgnoredHashBytes {
+	if fi.Mode().IsRegular() && fi.Size() <= maxHashBytes {
 		f, oerr := os.Open(absPath)
 		if oerr == nil {
 			defer f.Close()
@@ -196,13 +200,17 @@ func ignoredFileUnchanged(worktreeDir, relSlash string, baseline map[string]Igno
 	if !ok {
 		return false
 	}
-	if prev.Size != cur.Size {
+	return prev.sameContent(cur)
+}
+
+func (s IgnoredFileStamp) sameContent(other IgnoredFileStamp) bool {
+	if s.Size != other.Size {
 		return false
 	}
-	if prev.HasHash && cur.HasHash {
-		return prev.SHA256 == cur.SHA256
+	if s.HasHash && other.HasHash {
+		return s.SHA256 == other.SHA256
 	}
-	return prev.ModTimeNano == cur.ModTimeNano
+	return s.ModTimeNano == other.ModTimeNano
 }
 
 // SnapshotIgnoredFiles captures pre-existing gitignored files in worktreeDir so

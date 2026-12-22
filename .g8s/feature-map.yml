@@ -600,12 +600,16 @@ features:
       - "DELTA-45"
     code_paths:
       - "internal/routing/**"
+      - "internal/outcome/**"
+      - "cmd/g8s/outcome*.go"
       - "internal/lane/**"
       - "internal/registry/**"
       - "internal/settings/**"
     collision_domain: "routing-registry"
     owned_paths:
       - "internal/routing/**"
+      - "internal/outcome/**"
+      - "cmd/g8s/outcome*.go"
       - "internal/lane/**"
       - "internal/registry/**"
       - "internal/settings/**"
@@ -626,10 +630,17 @@ features:
     interfaces:
       cli:
         - "scorecard"
+        - "outcome"
       envelope_kinds:
         - "scorecard_5axis"
+        - "outcome_record"
+        - "outcome_list"
+        - "outcome_floors"
+        - "outcome_attribute"
+        - "outcome_lint"
       go_packages:
         - "internal/routing"
+        - "internal/outcome"
         - "internal/lane"
         - "internal/registry"
         - "internal/settings"
@@ -1074,6 +1085,7 @@ features:
       - "!cmd/g8s/llm_call*.go"
       - "!cmd/g8s/quota*.go"
       - "!cmd/g8s/swarm*.go"
+      - "!cmd/g8s/outcome*.go"
       - "!cmd/g8s/reach*.go"
       - "!cmd/g8s/context_pack*.go"
       - "!cmd/g8s/providers_conformance*.go"

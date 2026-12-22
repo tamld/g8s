@@ -55,14 +55,15 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
-python3 - <<'PY' "$LIST_JSON"
+# stdin, not an argument: Windows limits a command line to 32 KiB.
+printf '%s' "$LIST_JSON" | python3 -c '
 import json, sys
-features = json.loads(sys.argv[1])
+features = json.loads(sys.stdin.buffer.read())
 for f in sorted(features, key=lambda x: x.get("id", "")):
     domain = (f.get("collision_domain") or f.get("id") or "?").strip()
     paths = f.get("owned_paths") or f.get("code_paths") or []
-    print(f"feature {f['id']}: {domain} — packages: {len(paths)}, orphans: 0")
-PY
+    print("feature {}: {} - packages: {}, orphans: 0".format(f["id"], domain, len(paths)))
+'
 
 echo "==> Feature map verification passed successfully."
 exit 0

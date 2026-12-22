@@ -65,6 +65,17 @@ The script executes atomically:
 8. **Atomic push**: `git push --atomic origin main v<VERSION>`.
 9. **Post-tag manifest amendment**: Updates `manifest.json` `latest_release.commit` (exact 7-char tag commit SHA) and `latest_release.date` (tag commit date) on `main`, commits `chore(release): record v<VERSION> commit/date in manifest latest_release`, pushes to `main`.
 
+### When `main` is protected
+
+`release.sh` pushes `main` directly, which branch protection refuses. Release through a pull request in that case.
+
+1. Create a branch from `origin/main` and run `./tools/release.sh <VERSION> --prepare`. It runs the pre-tag gates and commits the version bump, without a tag or a push.
+2. Open the pull request, wait for the required checks, and merge it with `tools/safe_merge.sh`.
+3. Tag the merged commit: `git fetch origin && git tag -a v<VERSION> -m "Release <VERSION>" origin/main && git push origin v<VERSION>`.
+4. Record the commit in `manifest.json` with a second pull request.
+
+Never tag the commit of the release branch. A squash merge creates a new commit on `main`, so the tag would point outside its history and the release workflow would stop. That happened to 0.27.2.
+
 ### Step 3 — GoReleaser (Triggered by Tag Push)
 
 `.github/workflows/release.yml` executes GoReleaser to:
