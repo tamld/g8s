@@ -43,6 +43,7 @@ func workerAffinityEnv(t *testing.T) (string, func(dir string, args ...string) *
     {
       "name": "provider-alpha",
       "class": "platform_dispatch",
+      "enforcement": "in-process",
       "models": [
         {"id": "model-1"},
         {"id": "model-2"}
@@ -52,6 +53,7 @@ func workerAffinityEnv(t *testing.T) (string, func(dir string, args ...string) *
     {
       "name": "provider-beta",
       "class": "platform_dispatch",
+      "enforcement": "in-process",
       "models": [
         {"id": "model-1"},
         {"id": "model-2"}
@@ -426,5 +428,37 @@ func TestWorkerCLIAffinity_ReadonlyAndIsolationFailClosed(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "requires worktree isolation") {
 		t.Fatalf("expected fail-closed isolation message, got:\n%s", string(out))
+	}
+}
+
+// The worker must see the operator's provider entries: a custom CLI that does
+// not enforce read_only itself is refused before it starts.
+func TestWorkerCLIUsesConfiguredEnforcement(t *testing.T) {
+	_, run, dbPath := workerAffinityEnv(t)
+	configPath := filepath.Join(filepath.Dir(dbPath), "config", "providers.json")
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	external := strings.ReplaceAll(string(raw), `"enforcement": "in-process"`, `"enforcement": "external-cli"`)
+	if err := os.WriteFile(configPath, []byte(external), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	taskID := submitAffinityTaskCLI(t, run, "enforcement", "provider-alpha", "model-1", 10)
+	out, err := run(initGitRepo(t), "worker", "--once", "--json").CombinedOutput()
+	if err == nil {
+		t.Fatalf("worker accepted the task:\n%s", out)
+	}
+	db, err := sql.Open("sqlite", pathutil.SQLiteURI(dbPath, "mode=ro"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var lastError sql.NullString
+	if err := db.QueryRowContext(context.Background(), "SELECT last_error FROM tasks WHERE task_id = ?", taskID).Scan(&lastError); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(lastError.String, "E_READ_ONLY_UNENFORCEABLE") {
+		t.Fatalf("last_error = %q, want E_READ_ONLY_UNENFORCEABLE", lastError.String)
 	}
 }

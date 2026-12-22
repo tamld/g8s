@@ -59,6 +59,7 @@ Each element in the `providers` array is a `ProviderEntry` conforming to the two
 | `models` | `array` | All | List of model descriptors supported by this provider. | Must contain at least one model (`len(models) >= 1`). Each item requires an `id` string; `context_window` (integer) is optional. |
 | `slots` | `int` | `api_call` | Maximum concurrent execution capacity for proxy calls. | Must be `>= 1` for `api_call`. Ignored for `platform_dispatch`. |
 | `args` | `array` | Optional | CLI invocation template for `platform_dispatch` binaries that do not conform to native `g8s` flags. | Array of string tokens. Placeholders `{prompt}`, `{model}`, and `{timeout}` are substituted verbatim into the execution argv. Templates never originate from task payloads. |
+| `enforcement` | `string` | Optional | Who enforces `read_only` for a `platform_dispatch` CLI: `external-cli` (default, nobody) or `in-process` (the CLI does). | A `read_only` task for a custom `external-cli` provider is refused with `E_READ_ONLY_UNENFORCEABLE`. codex, cursor, opencode, commandcode and qwen run in a throwaway worktree instead. |
 
 ### Model Descriptor Fields (DELTA-48)
 
