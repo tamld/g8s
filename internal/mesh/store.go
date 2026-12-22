@@ -141,8 +141,6 @@ type Store struct {
 	now func() time.Time
 }
 
-var handlers = map[string]func(context.Context, *Store, json.RawMessage) (any, error){}
-
 func Open(dir string) (*Store, error) {
 	if strings.TrimSpace(dir) == "" {
 		return nil, errors.New("directory path must not be empty")
@@ -202,6 +200,7 @@ func (s *Store) Execute(ctx context.Context, op string, input json.RawMessage) (
 		return nil, errors.New("input must be non-empty and at most 16384 bytes")
 	}
 	dec := json.NewDecoder(bytes.NewReader(input))
+	dec.UseNumber()
 	var obj map[string]any
 	if err := dec.Decode(&obj); err != nil {
 		return nil, fmt.Errorf("invalid json object: %w", err)
@@ -213,11 +212,18 @@ func (s *Store) Execute(ctx context.Context, op string, input json.RawMessage) (
 	if err := dec.Decode(&extra); err != io.EOF {
 		return nil, errors.New("trailing bytes after json object")
 	}
-	h, ok := handlers[op]
-	if !ok {
-		return nil, fmt.Errorf("unknown operation: %q", op)
+	if err := CheckOperation(op); err != nil {
+		return nil, err
 	}
-	res, err := h(ctx, s, input)
+	h := handlers[op]
+	validator, err := h.compile()
+	if err != nil {
+		return nil, err
+	}
+	if err := validator.Validate(obj); err != nil {
+		return nil, fmt.Errorf("%s input: %w", op, err)
+	}
+	res, err := h.run(ctx, s, input)
 	if err != nil {
 		return nil, err
 	}
@@ -243,20 +249,6 @@ func encode(v any) (json.RawMessage, error) {
 		return nil, err
 	}
 	return json.RawMessage(b), nil
-}
-
-func validID(s string) bool {
-	if len(s) < 1 || len(s) > 128 {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		isValid := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-'
-		if !isValid {
-			return false
-		}
-	}
-	return true
 }
 
 func (s *Store) withTx(ctx context.Context, fn func(*sql.Tx) error) error {

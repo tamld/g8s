@@ -11,12 +11,6 @@ import (
 	"strings"
 )
 
-func init() {
-	handlers["claim"] = claimHandler
-	handlers["release"] = claimReleaseHandler
-	handlers["accept"] = claimAcceptHandler
-}
-
 type claimRequest struct {
 	NodeID          string   `json:"node_id"`
 	Incarnation     string   `json:"incarnation"`
@@ -96,23 +90,21 @@ func claimPathsEqual(a, b []string) bool {
 	return true
 }
 
+func staleRevision(got, current int64) error {
+	return fmt.Errorf("stale revision: context_revision %d, current revision %d (read data.revision with --op snapshot)", got, current)
+}
+
 func claimHandler(ctx context.Context, s *Store, input json.RawMessage) (any, error) {
 	var req claimRequest
 	if err := decode(input, &req); err != nil {
 		return nil, err
 	}
-	if req.NodeID == "" || req.Incarnation == "" || req.TaskID == "" || req.Resource == "" {
-		return nil, errors.New("missing required field")
-	}
 	if req.LeaseSeconds == 0 {
-		req.LeaseSeconds = 60
-	}
-	if req.LeaseSeconds < 1 || req.LeaseSeconds > 300 {
-		return nil, errors.New("lease_seconds must be 1..300")
+		req.LeaseSeconds = defaultLeaseSeconds
 	}
 	normPaths, err := claimNormalizePaths(req.Paths)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("paths: %w", err)
 	}
 
 	var out Claim
@@ -125,37 +117,23 @@ func claimHandler(ctx context.Context, s *Store, input json.RawMessage) (any, er
 			return err
 		}
 		if req.ContextRevision != metaRev {
-			return fmt.Errorf("stale revision: %d != %d", req.ContextRevision, metaRev)
+			return staleRevision(req.ContextRevision, metaRev)
 		}
 
 		nowSec := s.now().Unix()
-		var exNode, exInc, exRes, exPJSON, exState, exRef, exSHA string
-		var exRev, exExp int64
+		var paths string
 		qErr := tx.QueryRowContext(ctx, "SELECT node_id, incarnation, resource, paths, context_revision, expires_at, state, artifact_ref, artifact_sha256 FROM claims WHERE task_id = ?", req.TaskID).
-			Scan(&exNode, &exInc, &exRes, &exPJSON, &exRev, &exExp, &exState, &exRef, &exSHA)
+			Scan(&out.NodeID, &out.Incarnation, &out.Resource, &paths, &out.ContextRevision, &out.ExpiresAt, &out.State, &out.ArtifactRef, &out.ArtifactSHA256)
 		if qErr == nil {
-			if exState == "accepted" {
-				return errors.New("accepted task cannot be reclaimed")
-			}
-			if exState != "active" || exExp <= nowSec {
-				return errors.New("expired/inactive claim cannot transfer; need new task_id")
-			}
-			var exPaths []string
-			if err := json.Unmarshal([]byte(exPJSON), &exPaths); err != nil {
+			out.TaskID = req.TaskID
+			if err := json.Unmarshal([]byte(paths), &out.Paths); err != nil {
 				return err
 			}
-			if exNode == req.NodeID && exInc == req.Incarnation && exRes == req.Resource && exRev == req.ContextRevision && claimPathsEqual(exPaths, normPaths) {
-				// A same-content retry renews, but never shortens, the live lease.
-				if renewed := nowSec + int64(req.LeaseSeconds); renewed > exExp {
-					exExp = renewed
-					if _, err := tx.ExecContext(ctx, "UPDATE claims SET expires_at = ? WHERE task_id = ?", exExp, req.TaskID); err != nil {
-						return err
-					}
-				}
-				out = Claim{TaskID: req.TaskID, NodeID: exNode, Incarnation: exInc, Resource: exRes, Paths: exPaths, ContextRevision: exRev, ExpiresAt: exExp, State: exState, ArtifactRef: exRef, ArtifactSHA256: exSHA}
-				return nil
+			expected := Claim{Resource: req.Resource, Paths: normPaths, ContextRevision: req.ContextRevision}
+			if err := checkLiveClaim(out, req.NodeID, req.Incarnation, &expected, metaRev, nowSec); err != nil {
+				return fmt.Errorf("claim conflict: %w", err)
 			}
-			return errors.New("claim conflict: changed request on active task")
+			return extendLeaseTx(ctx, tx, &out, nowSec, req.LeaseSeconds)
 		} else if !errors.Is(qErr, sql.ErrNoRows) {
 			return qErr
 		}
@@ -207,9 +185,6 @@ func claimReleaseHandler(ctx context.Context, s *Store, input json.RawMessage) (
 	if err := decode(input, &req); err != nil {
 		return nil, err
 	}
-	if req.TaskID == "" || req.NodeID == "" || req.Incarnation == "" {
-		return nil, errors.New("missing required field")
-	}
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		if err := actorTx(ctx, tx, req.NodeID, req.Incarnation); err != nil {
 			return err
@@ -217,10 +192,10 @@ func claimReleaseHandler(ctx context.Context, s *Store, input json.RawMessage) (
 		var node, inc, state string
 		var exp int64
 		if err := tx.QueryRowContext(ctx, "SELECT node_id, incarnation, expires_at, state FROM claims WHERE task_id = ?", req.TaskID).Scan(&node, &inc, &exp, &state); err != nil {
-			return err
+			return fmt.Errorf("task_id: %w", err)
 		}
 		if node != req.NodeID || inc != req.Incarnation || state != "active" || exp <= s.now().Unix() {
-			return errors.New("cannot release claim")
+			return errors.New("cannot release task_id: expired, inactive or owned by another node_id or incarnation")
 		}
 		_, err := tx.ExecContext(ctx, "UPDATE claims SET state = 'released' WHERE task_id = ?", req.TaskID)
 		return err
@@ -236,15 +211,8 @@ func claimAcceptHandler(ctx context.Context, s *Store, input json.RawMessage) (a
 	if err := decode(input, &req); err != nil {
 		return nil, err
 	}
-	if req.TaskID == "" || req.NodeID == "" || req.Incarnation == "" || len(req.ArtifactRef) == 0 || len(req.ArtifactRef) > 2048 || len(req.ArtifactSHA256) != 64 {
-		return nil, errors.New("invalid accept parameters")
-	}
-	for i := 0; i < 64; i++ {
-		c := req.ArtifactSHA256[i]
-		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
-		if !isHex {
-			return nil, errors.New("artifact_sha256 must be hex")
-		}
+	if len(req.ArtifactRef) > 2048 {
+		return nil, errors.New("artifact_ref exceeds 2048 bytes")
 	}
 	var retRev int64
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
@@ -255,17 +223,17 @@ func claimAcceptHandler(ctx context.Context, s *Store, input json.RawMessage) (a
 		var rev, exp int64
 		if err := tx.QueryRowContext(ctx, "SELECT node_id, incarnation, context_revision, expires_at, state, artifact_ref, artifact_sha256 FROM claims WHERE task_id = ?", req.TaskID).
 			Scan(&node, &inc, &rev, &exp, &state, &ref, &sha); err != nil {
-			return err
+			return fmt.Errorf("task_id: %w", err)
 		}
 		if node != req.NodeID || inc != req.Incarnation {
-			return errors.New("actor mismatch")
+			return errors.New("node_id or incarnation does not own task_id")
 		}
 		if state == "accepted" {
 			if req.ContextRevision == rev && ref == req.ArtifactRef && strings.EqualFold(sha, req.ArtifactSHA256) {
 				retRev = rev + 1
 				return nil
 			}
-			return errors.New("accepted artifact mismatch")
+			return errors.New("accepted task_id requires the original context_revision, artifact_ref and artifact_sha256")
 		}
 		if state != "active" || exp <= s.now().Unix() {
 			return errors.New("claim not active or expired")
@@ -274,8 +242,11 @@ func claimAcceptHandler(ctx context.Context, s *Store, input json.RawMessage) (a
 		if err := tx.QueryRowContext(ctx, "SELECT revision FROM meta WHERE id = 1").Scan(&metaRev); err != nil {
 			return err
 		}
-		if req.ContextRevision != rev || req.ContextRevision != metaRev {
-			return errors.New("context revision mismatch")
+		if req.ContextRevision != metaRev {
+			return staleRevision(req.ContextRevision, metaRev)
+		}
+		if rev != metaRev {
+			return staleRevision(rev, metaRev)
 		}
 		retRev = metaRev + 1
 		if _, err := tx.ExecContext(ctx, "UPDATE meta SET revision = ? WHERE id = 1", retRev); err != nil {

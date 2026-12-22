@@ -7,8 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -30,6 +32,7 @@ func runCoordinatorMesh(args []string) {
 
 	fs := flag.NewFlagSet("coordinator mesh", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
+	fs.Usage = func() { coordinatorMeshUsage(fs) }
 
 	_, traceID, jsonl, _ := cli.AddCommonFlagsWithDefaults(fs, true)
 	meshDirFlag := fs.String("mesh-dir", os.Getenv("G8S_MESH_DIR"), "path to mesh state directory (defaults to G8S_MESH_DIR)")
@@ -43,14 +46,16 @@ func runCoordinatorMesh(args []string) {
 		exitUsage("coordinator", "mesh", *traceID, err.Error(), "usage: g8s coordinator mesh --mesh-dir <dir> --op <operation> [--input <file|-|json>] [--json]", *jsonl)
 	}
 
-	meshDir := strings.TrimSpace(*meshDirFlag)
-	if meshDir == "" {
-		exitUsage("coordinator", "mesh", *traceID, "--mesh-dir is required (or set G8S_MESH_DIR)", "Provide --mesh-dir <dir> or export G8S_MESH_DIR=<dir>", *jsonl)
-	}
-
 	op := strings.TrimSpace(*opFlag)
 	if op == "" {
 		exitUsage("coordinator", "mesh", *traceID, "--op is required", "Valid operations: "+strings.Join(mesh.Operations(), ", "), *jsonl)
+	}
+	if err := mesh.CheckOperation(op); err != nil {
+		exitUsage("coordinator", "mesh", *traceID, err.Error(), "Use --op list for input schemas", *jsonl)
+	}
+	meshDir := strings.TrimSpace(*meshDirFlag)
+	if meshDir == "" && !mesh.IsDiscovery(op) {
+		exitUsage("coordinator", "mesh", *traceID, "--mesh-dir is required (or set G8S_MESH_DIR)", "Provide --mesh-dir <dir> or export G8S_MESH_DIR=<dir>", *jsonl)
 	}
 
 	inputData := []byte("{}")
@@ -107,13 +112,7 @@ func runCoordinatorMesh(args []string) {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	store, err := mesh.Open(meshDir)
-	if err != nil {
-		exitRuntime("coordinator", "mesh", *traceID, cli.CodeRuntime, err, "Ensure mesh directory is accessible and valid", *jsonl)
-	}
-	defer store.Close()
-
-	resRaw, err := store.Execute(ctx, op, json.RawMessage(inputData))
+	resRaw, err := mesh.ExecuteInDir(ctx, meshDir, op, inputData)
 	if err != nil {
 		exitRuntime("coordinator", "mesh", *traceID, cli.CodeRuntime, err, "", *jsonl)
 	}
@@ -126,5 +125,37 @@ func runCoordinatorMesh(args []string) {
 	env.TraceID = *traceID
 	if err := cli.WriteResponse(os.Stdout, env, *jsonl); err != nil {
 		exitRuntime("coordinator", "mesh", *traceID, cli.CodeIO, err, "", *jsonl)
+	}
+}
+
+func coordinatorMeshUsage(fs *flag.FlagSet) {
+	out := fs.Output()
+	fmt.Fprintln(out, "Usage: g8s coordinator mesh --op <operation> [--mesh-dir <dir>] [--input <file|-|json>]")
+	fs.PrintDefaults()
+	fmt.Fprintln(out, `Use --op list or --op describe --input '{"op":"claim"}' without a ledger.`)
+	raw, err := mesh.ExecuteInDir(context.Background(), "", "list", json.RawMessage("{}"))
+	if err != nil {
+		fmt.Fprintln(out, err)
+		return
+	}
+	var catalog map[string]struct {
+		Description string
+		Properties  map[string]json.RawMessage
+		Required    []string
+	}
+	if err := json.Unmarshal(raw, &catalog); err != nil {
+		fmt.Fprintln(out, err)
+		return
+	}
+	for _, name := range slices.Sorted(maps.Keys(catalog)) {
+		op := catalog[name]
+		fmt.Fprintf(out, "\n%s  %s\n", name, op.Description)
+		for _, field := range slices.Sorted(maps.Keys(op.Properties)) {
+			need := "optional"
+			if slices.Contains(op.Required, field) {
+				need = "required"
+			}
+			fmt.Fprintf(out, "  %-18s %s  %s\n", field, need, op.Properties[field])
+		}
 	}
 }

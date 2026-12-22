@@ -25,11 +25,25 @@ func TestClaimHeartbeatRenewal(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = now.Add(5 * time.Second)
+	for _, field := range []string{"task_id", "resource", "paths"} {
+		changed := *c
+		switch field {
+		case "task_id":
+			changed.TaskID = "missing"
+		case "resource":
+			changed.Resource = "other"
+		case "paths":
+			changed.Paths = []string{"other"}
+		}
+		if _, err := s.RenewClaim(context.Background(), changed); !errors.Is(err, ErrClaimFenceStale) {
+			t.Fatalf("heartbeat changed %s: %v", field, err)
+		}
+	}
 	next, err := s.RenewClaim(context.Background(), *c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if next.ExpiresAt != now.Unix()+300 {
+	if next.ExpiresAt != now.Unix()+heartbeatLeaseSeconds {
 		t.Fatalf("lease %d", next.ExpiresAt)
 	}
 	again, err := s.RenewClaim(context.Background(), *c)

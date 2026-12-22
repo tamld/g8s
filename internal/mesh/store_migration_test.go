@@ -203,7 +203,7 @@ func TestMeshSnapshotClaimsBeyondLegacyLimit(t *testing.T) {
 			"resource":         "res_" + itoa(i),
 			"paths":            []string{"p" + itoa(i) + ".txt"},
 			"context_revision": 0,
-			"lease_seconds":    300,
+			"lease_seconds":    maxLeaseSeconds,
 		})
 	}
 

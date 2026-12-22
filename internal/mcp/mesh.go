@@ -76,8 +76,8 @@ func (s *Server) coordinatorMeshTool(ctx context.Context, args json.RawMessage) 
 	if strings.TrimSpace(a.Operation) == "" {
 		return nil, &jsonRPCError{Code: codeInvalidParams, Message: "missing required field: operation"}
 	}
-	if !mesh.ValidOperation(a.Operation) {
-		return nil, &jsonRPCError{Code: codeInvalidParams, Message: fmt.Sprintf("invalid operation: %q", a.Operation)}
+	if err := mesh.CheckOperation(a.Operation); err != nil {
+		return nil, &jsonRPCError{Code: codeInvalidParams, Message: err.Error()}
 	}
 
 	// Reject missing or non-object input
@@ -89,14 +89,7 @@ func (s *Server) coordinatorMeshTool(ctx context.Context, args json.RawMessage) 
 		return nil, &jsonRPCError{Code: codeInvalidParams, Message: fmt.Sprintf("invalid input: must be a JSON object: %v", err)}
 	}
 
-	// Open store with explicit dir, defer Close, execute with ctx
-	store, err := mesh.Open(a.MeshDir)
-	if err != nil {
-		return nil, &jsonRPCError{Code: codeInternal, Message: fmt.Sprintf("open mesh store: %v", err)}
-	}
-	defer store.Close()
-
-	res, err := store.Execute(ctx, a.Operation, a.Input)
+	res, err := mesh.ExecuteInDir(ctx, a.MeshDir, a.Operation, a.Input)
 	if err != nil {
 		return nil, &jsonRPCError{Code: codeInternal, Message: err.Error()}
 	}

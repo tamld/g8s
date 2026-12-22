@@ -14,25 +14,14 @@ import (
 	"time"
 )
 
-func init() {
-	handlers["register"] = msgRegister
-	handlers["quota-publish"] = msgQuotaPublish
-	handlers["send"] = msgSend
-	handlers["inbox"] = msgInbox
-	handlers["ack"] = msgAck
-	handlers["snapshot"] = msgSnapshot
-	handlers["wait"] = msgWait
-	handlers["prune"] = msgPrune
-}
-
 func actorTx(ctx context.Context, tx *sql.Tx, node, inc string) error {
 	if node == "" || inc == "" {
-		return errors.New("node and incarnation must not be empty")
+		return errors.New("node_id and incarnation must not be empty")
 	}
 	var cur string
 	if err := tx.QueryRowContext(ctx, "SELECT incarnation FROM nodes WHERE node_id = ?", node).Scan(&cur); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("node %q not found", node)
+			return fmt.Errorf("node_id %q not found", node)
 		}
 		return err
 	}
@@ -104,9 +93,6 @@ func msgRegister(ctx context.Context, s *Store, input json.RawMessage) (any, err
 	if err := decode(input, &r); err != nil {
 		return nil, err
 	}
-	if !validID(r.NodeID) || !validID(r.Incarnation) {
-		return nil, errors.New("invalid id")
-	}
 	if r.Transport != nil {
 		if err := r.Transport.validate(); err != nil {
 			return nil, err
@@ -172,19 +158,10 @@ func msgQuotaPublish(ctx context.Context, s *Store, input json.RawMessage) (any,
 	if err := decode(input, &r); err != nil {
 		return nil, err
 	}
-	if !validID(r.NodeID) || !validID(r.Incarnation) || r.Observation.Source == "" {
-		return nil, errors.New("invalid fields")
-	}
 	if _, err := time.Parse(time.RFC3339, r.Observation.ObservedAt); err != nil {
 		return nil, errors.New("invalid observed_at")
 	}
-	if len(r.Observation.Windows) < 1 || len(r.Observation.Windows) > 16 {
-		return nil, errors.New("windows must be 1..16")
-	}
 	for _, w := range r.Observation.Windows {
-		if w.Name == "" || (w.Status != "observed" && w.Status != "unknown") {
-			return nil, errors.New("invalid window")
-		}
 		if w.ResetsAt != nil {
 			if _, err := time.Parse(time.RFC3339, *w.ResetsAt); err != nil {
 				return nil, errors.New("invalid resets_at")
@@ -192,18 +169,13 @@ func msgQuotaPublish(ctx context.Context, s *Store, input json.RawMessage) (any,
 		}
 		if w.Status == "observed" {
 			if w.WindowMinutes <= 0 || (w.UsedPercent == nil && w.RemainingPercent == nil) {
-				return nil, errors.New("observed window requires minutes>0 and >=1 percent")
-			}
-			for _, p := range []*float64{w.UsedPercent, w.RemainingPercent} {
-				if p != nil && (math.IsNaN(*p) || math.IsInf(*p, 0) || *p < 0 || *p > 100) {
-					return nil, errors.New("percent must be 0..100")
-				}
+				return nil, errors.New("observed window requires window_minutes > 0 and used_percent or remaining_percent")
 			}
 			if w.UsedPercent != nil && w.RemainingPercent != nil && math.Abs((*w.UsedPercent+*w.RemainingPercent)-100.0) > 1e-6 {
-				return nil, errors.New("percents must sum to 100")
+				return nil, errors.New("used_percent and remaining_percent must sum to 100")
 			}
-		} else if w.WindowMinutes < 0 || w.UsedPercent != nil || w.RemainingPercent != nil {
-			return nil, errors.New("unknown window percents must be nil")
+		} else if w.UsedPercent != nil || w.RemainingPercent != nil {
+			return nil, errors.New("unknown window requires null or absent used_percent and remaining_percent")
 		}
 	}
 	obsB, err := json.Marshal(r.Observation)
@@ -225,9 +197,6 @@ func msgSend(ctx context.Context, s *Store, input json.RawMessage) (any, error) 
 	var r msgSendReq
 	if err := decode(input, &r); err != nil {
 		return nil, err
-	}
-	if !validID(r.NodeID) || !validID(r.Incarnation) || !validID(r.MessageID) || !validID(r.ToNode) || !validID(r.ToIncarnation) || r.Kind == "" {
-		return nil, errors.New("invalid fields")
 	}
 	if len(r.Payload) == 0 || len(r.Payload) > 16384 {
 		return nil, errors.New("payload size 1..16KiB")
@@ -259,12 +228,12 @@ func msgSend(ctx context.Context, s *Store, input json.RawMessage) (any, error) 
 		var recInc string
 		if err := tx.QueryRowContext(ctx, "SELECT incarnation FROM nodes WHERE node_id = ?", r.ToNode).Scan(&recInc); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("recipient %q not found", r.ToNode)
+				return fmt.Errorf("to_node %q not found", r.ToNode)
 			}
 			return err
 		}
 		if recInc != r.ToIncarnation {
-			return fmt.Errorf("recipient incarnation mismatch: expected %q, got %q", recInc, r.ToIncarnation)
+			return fmt.Errorf("to_incarnation mismatch: expected %q, got %q", recInc, r.ToIncarnation)
 		}
 		var exSeq int64
 		var exDig string
@@ -316,7 +285,7 @@ func msgSend(ctx context.Context, s *Store, input json.RawMessage) (any, error) 
 					return err
 				}
 				if n == 0 {
-					return errors.New("pong must answer a pending reverse ping")
+					return errors.New("pong payload.ping_id must answer a pending reverse ping")
 				}
 			}
 			acked := r.Kind == "pong"
@@ -449,14 +418,8 @@ func msgInbox(ctx context.Context, s *Store, input json.RawMessage) (any, error)
 	if err := decode(input, &r); err != nil {
 		return nil, err
 	}
-	if !validID(r.NodeID) || !validID(r.Incarnation) {
-		return nil, errors.New("invalid id")
-	}
 	lim := 50
 	if r.Limit != nil {
-		if *r.Limit < 1 || *r.Limit > 50 {
-			return nil, errors.New("limit 1..50")
-		}
 		lim = *r.Limit
 	}
 	msgs, err := msgGetPending(ctx, s, r.NodeID, r.Incarnation, lim)
@@ -471,15 +434,6 @@ func msgAck(ctx context.Context, s *Store, input json.RawMessage) (any, error) {
 	if err := decode(input, &r); err != nil {
 		return nil, err
 	}
-	if !validID(r.NodeID) || !validID(r.Incarnation) {
-		return nil, errors.New("invalid id")
-	}
-	if r.Seq == nil && !validID(r.MessageID) {
-		return nil, errors.New("invalid id")
-	}
-	if r.Seq != nil && (*r.Seq <= 0 || (r.MessageID != "" && !validID(r.MessageID))) {
-		return nil, errors.New("invalid watermark or message_id")
-	}
 	return map[string]any{}, s.withTx(ctx, func(tx *sql.Tx) error {
 		if err := actorTx(ctx, tx, r.NodeID, r.Incarnation); err != nil {
 			return err
@@ -487,10 +441,10 @@ func msgAck(ctx context.Context, s *Store, input json.RawMessage) (any, error) {
 		if r.Seq != nil {
 			var sender, senderInc, messageID string
 			if err := tx.QueryRowContext(ctx, "SELECT sender, sender_inc, message_id FROM messages WHERE seq=? AND recipient=? AND recipient_inc=?", *r.Seq, r.NodeID, r.Incarnation).Scan(&sender, &senderInc, &messageID); err != nil {
-				return fmt.Errorf("unknown recipient watermark: %w", err)
+				return fmt.Errorf("unknown recipient seq watermark: %w", err)
 			}
 			if r.MessageID != "" && r.MessageID != messageID {
-				return errors.New("watermark and message_id mismatch")
+				return errors.New("seq and message_id mismatch")
 			}
 			res, err := tx.ExecContext(ctx, "UPDATE messages SET acked=1 WHERE sender=? AND sender_inc=? AND recipient=? AND recipient_inc=? AND seq<=? AND acked=0 AND kind NOT IN ('ping','pong')", sender, senderInc, r.NodeID, r.Incarnation, *r.Seq)
 			if err != nil {
@@ -509,12 +463,12 @@ func msgAck(ctx context.Context, s *Store, input json.RawMessage) (any, error) {
 		var acked int
 		if err := tx.QueryRowContext(ctx, "SELECT recipient, recipient_inc, acked, sender, sender_inc, kind FROM messages WHERE message_id = ?", r.MessageID).Scan(&rec, &recInc, &acked, &sender, &senderInc, &kind); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("message %q not found", r.MessageID)
+				return fmt.Errorf("message_id %q not found", r.MessageID)
 			}
 			return err
 		}
 		if rec != r.NodeID || recInc != r.Incarnation {
-			return errors.New("only recipient can ack")
+			return errors.New("only recipient node_id and incarnation can ack")
 		}
 		if acked == 1 {
 			return nil
@@ -644,12 +598,6 @@ func msgWait(ctx context.Context, s *Store, input json.RawMessage) (any, error) 
 	var r msgWaitReq
 	if err := decode(input, &r); err != nil {
 		return nil, err
-	}
-	if !validID(r.NodeID) || !validID(r.Incarnation) {
-		return nil, errors.New("invalid id")
-	}
-	if r.TimeoutMS < 0 || r.TimeoutMS > 60000 {
-		return nil, errors.New("timeout_ms 0..60000")
 	}
 	msgs, err := msgGetPending(ctx, s, r.NodeID, r.Incarnation, 50)
 	if err != nil {
