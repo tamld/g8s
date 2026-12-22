@@ -26,7 +26,7 @@ import (
 //	g8s reflex triage --summary "..." --files "a.go,b.go" --allowed "pkg/*"
 func runReflex(args []string) {
 	if len(args) > 0 && args[0] == "verify" {
-		runReflexVerify(args[1:])
+		os.Exit(runReflexVerify(args[1:]))
 		return
 	}
 	if len(args) == 0 || args[0] != "triage" {
@@ -93,11 +93,10 @@ func runReflex(args []string) {
 	_ = fmt.Sprint()
 }
 
-// runReflexVerify implements the L3 post-run Output Quality & Memory Promotion Gate (#678).
-func runReflexVerify(args []string) {
+// runReflexVerify reserves exit 2 for flag usage errors.
+func runReflexVerify(args []string) int {
 	fs := flag.NewFlagSet("reflex verify", flag.ExitOnError)
-	actor, traceID, jsonl, jsonMode := cli.AddCommonFlagsWithDefaults(fs, true)
-	_ = actor
+	_, traceID, jsonl, jsonMode := cli.AddCommonFlagsWithDefaults(fs, true)
 	taskID := fs.String("task", "cli-reflex-verify", "task ID for L3 post-run verification")
 	fs.StringVar(taskID, "task-id", "cli-reflex-verify", "alias for --task")
 	excerptFlag := fs.String("output", "", "output excerpt or summary to assess")
@@ -106,38 +105,63 @@ func runReflexVerify(args []string) {
 	exitCodeFlag := fs.Int("exit-code", 0, "worker process exit code")
 	durationFlag := fs.Int("duration-sec", 1, "worker execution duration in seconds")
 	noEnrich := fs.Bool("no-enrich", false, "skip Context Broker enrichment (#684)")
+	var checks reflex.OutputChecks
+	fs.Func("expect-schema", "validate output against a Draft 7 JSON Schema file", checks.LoadSchema)
+	fs.Func("expect-contains", "require literal text in output (repeatable)", func(text string) error {
+		checks.Contains = append(checks.Contains, text)
+		return nil
+	})
 	if err := fs.Parse(args); err != nil {
 		exitUsage("reflex", "verify", *traceID, err.Error(), "", *jsonl)
 	}
 
-	gate := reflex.NewReflexGate()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	req := reflex.OutputQualityRequest{
+	verdict := verifyOutput(checks, reflex.OutputQualityRequest{
 		TaskID:        *taskID,
 		OutputExcerpt: *excerptFlag,
 		ExpectedShape: *shapeFlag,
 		ExitCode:      *exitCodeFlag,
 		DurationSec:   *durationFlag,
+	}, *noEnrich)
+	if verdict.IsFallback {
+		fmt.Fprintln(os.Stderr, "reflex verify:", verdict.Reason)
 	}
-	if !*noEnrich {
-		req.ContextPacket = assembleContextPacket(nil, *excerptFlag)
-	}
-	sig, err := gate.EmitOutputQualitySignal(ctx, req)
-	if err != nil {
-		exitRuntime("reflex", "verify", *traceID, cli.CodeRuntime, err, "", *jsonl)
-		return
-	}
-	verdict := reflex.EvaluateOutputQuality(sig)
 	if *jsonMode || *jsonl {
 		env := cli.NewEnvelope("reflex_l3_verdict", "reflex", "verify", verdict)
 		env.TraceID = *traceID
-		_ = cli.WriteResponse(os.Stdout, env, *jsonl)
-		return
+		if err := cli.WriteResponse(os.Stdout, env, *jsonl); err != nil {
+			exitRuntime("reflex", "verify", *traceID, cli.CodeIO, err, "", *jsonl)
+		}
+	} else {
+		score := ""
+		if verdict.JevRiskScore != nil {
+			score = fmt.Sprintf(" jev_risk_score=%.2f/5 confidence=%.2f", *verdict.JevRiskScore, verdict.Confidence)
+		}
+		fmt.Printf("L3 Verdict: action=%s%s fallback=%v reason=%s\n", verdict.Action, score, verdict.IsFallback, verdict.Reason)
 	}
-	fmt.Printf("L3 Verdict: action=%s quality=%.2f confidence=%.2f fallback=%v reason=%s\n",
-		verdict.Action, verdict.Quality, verdict.Confidence, sig.IsFallback, verdict.Reason)
+	switch verdict.Action {
+	case "accept":
+		return 0
+	case "not_assessed":
+		return 3
+	default:
+		return 1
+	}
+}
+
+func verifyOutput(checks reflex.OutputChecks, req reflex.OutputQualityRequest, noEnrich bool) reflex.OutputQualityVerdict {
+	if err := checks.Check(req.OutputExcerpt); err != nil {
+		return reflex.OutputQualityVerdict{Action: "reject", Reason: err.Error()}
+	}
+	if !noEnrich {
+		req.ContextPacket = assembleContextPacket(nil, req.OutputExcerpt)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	sig, err := reflex.NewReflexGate().EmitOutputQualitySignal(ctx, req)
+	if err != nil {
+		sig = reflex.ReflexSignal{IsFallback: true, Reason: err.Error()}
+	}
+	return reflex.EvaluateOutputQuality(sig)
 }
 
 // attachContextPacket assembles the Context Broker packet (L1 pilot, #396)
