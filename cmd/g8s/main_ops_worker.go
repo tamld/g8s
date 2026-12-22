@@ -728,16 +728,13 @@ func runWorker(args []string) {
 			Model:        *model,
 		})
 		if err != nil {
-			// #987 fail-before-consume: the claim was refused (task requires
-			// ephemeral worktree isolation but this worker's cwd is not a git
-			// repository). The task stays QUEUED and claimable by a worker
-			// launched inside a git checkout; the store defers re-claim
-			// visibility so this poller cannot hot-loop the same refusal.
-			if errors.Is(err, worker.ErrWorkerCwdNotGitRepo) {
+			// The task stays QUEUED with a re-claim deferral so a worker
+			// that can honor the claim can pick it up.
+			if code := worker.ClaimRefusalCode(err); code != "" {
 				if *jsonMode || *jsonl {
 					env := cli.NewEnvelope("worker_status", "worker", "", map[string]any{
 						"status": "claim_refused",
-						"code":   "E_WORKER_CWD_NOT_GIT_REPO",
+						"code":   code,
 						"error":  err.Error(),
 					})
 					env.TraceID = *traceID

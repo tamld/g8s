@@ -214,11 +214,12 @@ func runProvidersEvaluate(args []string) {
 		fam, costTier, mStatus := lookupDeclarativeModelMeta(cfgFile, cat, entryName, m)
 		ctx, cancel := context.WithTimeout(context.Background(), timeoutDur)
 		spec := provider.Spec{
-			Brief:     *promptFlag,
-			Model:     m,
-			MaxTokens: *maxTokensFlag,
-			Timeout:   timeoutDur,
-			TraceID:   *traceID,
+			Brief:      *promptFlag,
+			Permission: "supplied_text",
+			Model:      m,
+			MaxTokens:  *maxTokensFlag,
+			Timeout:    timeoutDur,
+			TraceID:    *traceID,
 		}
 		var iterCleanup func()
 		if isCLI {

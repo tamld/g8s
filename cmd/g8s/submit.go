@@ -24,6 +24,7 @@ import (
 	"github.com/tamld/g8s/internal/lane"
 	"github.com/tamld/g8s/internal/policy"
 	"github.com/tamld/g8s/internal/premise"
+	"github.com/tamld/g8s/internal/quota"
 	"github.com/tamld/g8s/internal/receipt"
 	"github.com/tamld/g8s/internal/routing"
 	"github.com/tamld/g8s/internal/settings"
@@ -531,6 +532,14 @@ func runSubmit(args []string) {
 		}
 	}
 
+	ceiling := settings.DefaultRouteQuotaCeiling
+	if *routeFlag == "auto" {
+		if mgr, err := settings.NewManager(""); err == nil {
+			ceiling = mgr.RouteQuotaCeiling()
+		}
+	}
+	exclude, quotaWarnings := submitQuota(context.Background(), quota.HostEnv(), manifest, *routeFlag, effectiveProvider, ceiling)
+	warnings = append(warnings, quotaWarnings...)
 	if *routeFlag == "auto" {
 		var routePaths []string
 		if len(addDirs) > 0 {
@@ -538,6 +547,7 @@ func runSubmit(args []string) {
 		}
 
 		dec, routeErr := routing.Route(context.Background(), routing.RouteRequest{
+			Exclude:     exclude,
 			Prompt:      prompt,
 			Paths:       routePaths,
 			TimeoutHint: *timeout,

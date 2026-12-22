@@ -38,7 +38,13 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "TestMain: %v\n", err)
 		os.Exit(1)
 	}
+	home, err := testenv.UseEmptyHome()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "TestMain: %v\n", err)
+		os.Exit(1)
+	}
 	code := m.Run()
+	_ = os.RemoveAll(home)
 	if sharedBinDir != "" {
 		_ = os.RemoveAll(sharedBinDir)
 	}
