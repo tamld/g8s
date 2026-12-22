@@ -1,14 +1,14 @@
 package provider
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
-	"time"
+
+	"github.com/tamld/g8s/internal/sandbox"
 )
 
 // ClaudeProvider manages Claude Code CLI worker execution.
@@ -100,30 +100,10 @@ func (c *ClaudeProvider) Spawn(ctx context.Context, spec Spec) (Handle, error) {
 
 	var args []string
 	if spec.Brief != "" {
-		args = append(args, "-p", spec.Brief)
+		args = append(args, "-p", sandbox.PromptArgument(spec.Brief))
 	}
 
-	cmd := exec.Command(bin, args...)
-	if spec.WorktreeDir != "" {
-		cmd.Dir = spec.WorktreeDir
-	}
-	// Uniform secret scrubbing (#985): claude previously inherited the FULL
-	// unscrubbed os.Environ() (nil cmd.Env). Route it through the same
-	// scrubProviderEnv path as every other CLI provider; spec.Env still wins
-	// and CLAUDE_CODE_OAUTH_TOKEN / ANTHROPIC_* remain allowlisted.
-	cmd.Env = scrubProviderEnv("claude", spec.Env)
-	configureSysProcAttr(cmd)
-
-	var stdoutBuf, stderrBuf bytes.Buffer
-	cmd.Stdout = &stdoutBuf
-	cmd.Stderr = &stderrBuf
-
-	start := time.Now()
-	if err := cmd.Start(); err != nil {
-		return nil, codedError(codeSpawnFailed, "failed to start claude process: %w", err)
-	}
-
-	return newProcessHandle("claude", cmd, start, &stdoutBuf, &stderrBuf), nil
+	return startCLI("claude", bin, args, spec)
 }
 
 // TransportKind returns TransportKindProcess for the claude CLI worker.

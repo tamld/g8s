@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tamld/g8s/internal/quota"
 	"github.com/tamld/g8s/internal/sandbox"
 )
 
@@ -35,27 +36,38 @@ func extractCLIAPIErrorLine(text string) string {
 
 // execHandle implements Handle for an OS subprocess.
 type execHandle struct {
-	mu       sync.Mutex
-	provider string
-	cmd      *exec.Cmd
-	start    time.Time
-	stdout   *bytes.Buffer
-	stderr   *bytes.Buffer
-	done     chan struct{}
-	waitErr  error
+	quotaUsage *quota.Usage
+	mu         sync.Mutex
+	provider   string
+	cmd        *exec.Cmd
+	start      time.Time
+	stdout     *bytes.Buffer
+	stderr     *bytes.Buffer
+	exited     chan struct{} // the process ended; cleanup can still run
+	done       chan struct{}
+	waitErr    error
 }
 
 func newProcessHandle(provider string, cmd *exec.Cmd, start time.Time, stdout, stderr *bytes.Buffer) *execHandle {
+	return newProcessHandleWithCleanup(provider, cmd, start, stdout, stderr, func() {})
+}
+
+// newProcessHandleWithCleanup runs cleanup before it reports the exit, because
+// the caller may end the whole program right after Wait returns.
+func newProcessHandleWithCleanup(provider string, cmd *exec.Cmd, start time.Time, stdout, stderr *bytes.Buffer, cleanup func()) *execHandle {
 	h := &execHandle{
 		provider: provider,
 		cmd:      cmd,
 		start:    start,
 		stdout:   stdout,
 		stderr:   stderr,
+		exited:   make(chan struct{}),
 		done:     make(chan struct{}),
 	}
 	go func() {
 		h.waitErr = h.cmd.Wait()
+		close(h.exited) // a slow cleanup is not a timeout of the CLI
+		cleanup()
 		close(h.done)
 	}()
 	return h
@@ -72,18 +84,19 @@ func (h *execHandle) PID() int {
 // Wait blocks until the process exits or ctx is cancelled.
 func (h *execHandle) Wait(ctx context.Context) (Receipt, error) {
 	select {
-	case <-h.done:
+	case <-h.exited:
 		// fall through to the normal receipt path
 	default:
 		select {
 		case <-ctx.Done():
 			select {
-			case <-h.done:
+			case <-h.exited:
 				// exited between the two selects — real receipt wins (#859)
 			default:
 				_ = h.Cancel(context.Background())
 				<-h.done
 				return Receipt{
+					QuotaUsage:        h.quotaUsage.Evidence(),
 					Provider:          h.provider,
 					Status:            "TIMEOUT",
 					Stdout:            h.stdout.String(),
@@ -93,9 +106,10 @@ func (h *execHandle) Wait(ctx context.Context) (Receipt, error) {
 					PolicyEnforcement: defaultProcessPolicyReport(),
 				}, ctx.Err()
 			}
-		case <-h.done:
+		case <-h.exited:
 		}
 	}
+	<-h.done
 
 	duration := time.Since(h.start).Milliseconds()
 	stdoutStr := h.stdout.String()
@@ -121,6 +135,7 @@ func (h *execHandle) Wait(ctx context.Context) (Receipt, error) {
 	}
 
 	return Receipt{
+		QuotaUsage:        h.quotaUsage.Evidence(),
 		Provider:          h.provider,
 		TransportKind:     TransportKindProcess,
 		Status:            status,

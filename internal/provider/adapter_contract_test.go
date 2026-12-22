@@ -59,6 +59,10 @@ func main() {
 	}
 
 	joined := strings.Join(args, " ")
+	if joined == "debug agents --standalone" {
+		fmt.Print(` + "`" + `[{"id":"g8s-readonly","permissions":[{"action":"*","resource":"*","effect":"deny"}]}]` + "`" + `)
+		return
+	}
 	if badMode && strings.Contains(joined, "[CONTRACT:ONE_SHOT]") {
 		fmt.Fprintln(os.Stderr, "simulated bad binary failure")
 		os.Exit(2)
@@ -166,7 +170,7 @@ type cliAdapterSpec struct {
 
 var allCLIAdapterSpecs = []cliAdapterSpec{
 	{name: "agy", binEnv: "AGY_BIN", newProvider: func() Provider { return NewAgyProvider() }, effortArgs: []string{"--effort", "high"}, expectWorkModel: true},
-	{name: "codex", binEnv: "CODEX_BIN", newProvider: func() Provider { return NewCodexProvider() }, effortArgs: []string{"exec", "-c", `model_reasoning_effort="high"`}, expectReadOnly: "read-only", expectWorkModel: true},
+	{name: "codex", binEnv: "CODEX_BIN", newProvider: func() Provider { return NewCodexProvider() }, effortArgs: []string{"-c", `model_reasoning_effort="high"`}, expectReadOnly: "read-only", expectWorkModel: true},
 	{name: "claude", binEnv: "CLAUDE_BIN", newProvider: func() Provider { return NewClaudeProvider() }},
 	{name: "opencode", binEnv: "OPENCODE_BIN", newProvider: func() Provider { return NewOpenCodeProvider() }, effortArgs: []string{"--model", "p/m#high"}, expectWorkModel: true},
 	{name: "commandcode", binEnv: "COMMANDCODE_BIN", newProvider: func() Provider { return NewCommandCodeProvider() }, effortArgs: []string{"--effort", "high"}, expectWorkModel: true},

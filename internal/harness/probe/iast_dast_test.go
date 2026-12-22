@@ -221,3 +221,21 @@ func TestAuditSwarmReceiptContention_VerifiesWinnerEdit(t *testing.T) {
 		t.Fatalf("outcome = %q, want %q", outcome, OutcomeClassCompleted)
 	}
 }
+
+// A cancelled probe used to wait forever for an answer from the stopped server.
+func TestHTTPMCPDASTProbeEndsWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, err := AuditHTTPMCPDASTBoundary(ctx); err == nil {
+			t.Error("a cancelled probe passed")
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the probe hangs")
+	}
+}

@@ -21,6 +21,7 @@ func HostEnv() Env {
 	}
 	return Env{
 		Home:     home,
+		StateDir: pathutil.DefaultStateDir(),
 		CacheDir: filepath.Join(pathutil.DefaultStateDir(), "quota"),
 		Now:      time.Now,
 		Getenv:   os.Getenv,

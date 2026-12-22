@@ -19,9 +19,10 @@ import (
 
 // processChild wraps an exec.Cmd whose process group the supervisor owns.
 type processChild struct {
-	cmd  *exec.Cmd
-	done chan struct{}
-	code int
+	cmd    *exec.Cmd
+	exited chan struct{} // the process ended; cleanup can still run
+	done   chan struct{}
+	code   int
 	// runDir is the attempt directory holding this child's child.pid and
 	// child.run.json identity record (#980) — the post-run sweep retires
 	// them from here.
@@ -47,6 +48,7 @@ type processChild struct {
 func newProcessChild(cmd *exec.Cmd, job uintptr, containmentMode, sandboxBackend, runDir string, cleanup func(), spawnCtx context.Context, cancel context.CancelFunc) *processChild {
 	c := &processChild{
 		cmd:             cmd,
+		exited:          make(chan struct{}),
 		done:            make(chan struct{}),
 		runDir:          runDir,
 		job:             job,
@@ -62,6 +64,7 @@ func newProcessChild(cmd *exec.Cmd, job uintptr, containmentMode, sandboxBackend
 		if c.cancel != nil {
 			c.cancel() // release the spawn-deadline timer on early exit (A-13, #986)
 		}
+		close(c.exited) // a slow cleanup does not count against the timeout
 		c.closeSandbox()
 		close(c.done)
 	}()
@@ -103,8 +106,9 @@ func (c *processChild) PID() int { return c.cmd.Process.Pid }
 // child.run.json so the post-run sweep can retire them (#980).
 func (c *processChild) RunDir() string { return c.runDir }
 
-func (c *processChild) Done() <-chan struct{} { return c.done }
+func (c *processChild) Done() <-chan struct{} { return c.exited }
 
+// WaitCode returns after the cleanup, which also collects the quota evidence.
 func (c *processChild) WaitCode() int {
 	<-c.done
 	return c.code
@@ -124,7 +128,7 @@ func (c *processChild) Terminate(grace time.Duration) {
 	})
 	defer timer.Stop()
 	select {
-	case <-c.done:
+	case <-c.exited:
 	case <-time.After(grace + time.Second):
 	}
 	// Release the spawn-deadline timer even if the process outlived grace
@@ -144,6 +148,16 @@ func (c *processChild) Terminate(grace time.Duration) {
 // processRunner is the production Runner: exec with POSIX process groups.
 type processRunner struct{}
 
+func prepareProcessSandbox(opts SpawnOptions) (*sandbox.PreparedLaunch, error) {
+	sbxCfg := *opts.Sandbox
+	sbxCfg.Argv = append([]string{}, opts.Argv...)
+	sbxCfg.TaskEnv = append([]string{}, opts.Env...)
+	if strings.TrimSpace(sbxCfg.RunDir) == "" {
+		sbxCfg.RunDir = opts.RunDir
+	}
+	return sandbox.Prepare(sbxCfg)
+}
+
 func (processRunner) Spawn(opts SpawnOptions) (Child, error) {
 	if len(opts.Argv) == 0 {
 		return nil, errors.New("empty argv")
@@ -161,15 +175,13 @@ func (processRunner) Spawn(opts SpawnOptions) (Child, error) {
 	var sandboxCleanup func()
 
 	if opts.Sandbox != nil {
-		sbxCfg := *opts.Sandbox
-		sbxCfg.Argv = append([]string{}, opts.Argv...)
-		sbxCfg.TaskEnv = append([]string{}, opts.Env...)
-		if strings.TrimSpace(sbxCfg.RunDir) == "" {
-			sbxCfg.RunDir = opts.RunDir
-		}
-		prep, serr := sandbox.Prepare(sbxCfg)
-		if serr != nil {
-			return nil, serr
+		prep := opts.preparedSandbox
+		if prep == nil {
+			var err error
+			prep, err = prepareProcessSandbox(opts)
+			if err != nil {
+				return nil, err
+			}
 		}
 		argv = prep.Argv
 		cmdEnv = prep.Env

@@ -60,6 +60,11 @@ type ProviderEntry struct {
 	Args []string `json:"args,omitempty"`
 
 	WorkerContext *WorkerContext `json:"worker_context,omitempty"`
+
+	// AllowMCP lets attempts start although the CLI would load MCP servers
+	// from the operator's or the repository's config. Those servers run with
+	// the operator's credentials, outside every g8s permission check.
+	AllowMCP bool `json:"allow_mcp,omitempty"`
 }
 
 // WorkerContext installs a task-only charter in ephemeral worker worktrees.

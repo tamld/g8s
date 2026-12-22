@@ -97,7 +97,7 @@ g8s submit \
 | `--max-attempts` | `int` | `1` | Retry budget (`1` to `10`). |
 | `--effort` | `string` | `"medium"` | Target worker reasoning effort level (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`). See [effort.md](effort.md). |
 | `--output-schema` | `string` | `""` | JSON Schema (Draft 7) string or file path validating worker result structure (#655). Supervised results failing schema validation trigger non-retryable `contract_violation` failures. |
-| `--route` | `string` | `"manual"` | Routing mode (`manual` or `auto`). When `auto`, selects provider, model, and role using context-based rules and manifest configuration with optional Jev assistance. See [routing.md](routing.md). |
+| `--route` | `string` | `"manual"` | `manual` keeps your choice and warns about an active cooldown without probing usage. `auto` skips providers on cooldown or at the quota ceiling in any window. Unknown usage adds a warning and keeps the provider eligible. See [routing.md](routing.md). |
 
 > See [providers.md](providers.md) for multi-provider setup, [routing.md](routing.md) for task routing, and [effort.md](effort.md) for reasoning effort configuration and the quality ladder.
 
@@ -913,6 +913,7 @@ g8s service install
 | `auto_retry_enabled` | Enable automatic resubmission of transiently failed tasks (default false). |
 | `auto_retry_max_per_task` | Maximum automatic retries per original task (0-10, default 2). |
 | `auto_retry_max_per_hour` | Maximum automatic retries per hour per state directory (0-1000, default 10). |
+| `route_quota_ceiling_pct` | Automatic routing excludes providers at or above this usage percentage in any window. Set a number above 0 and at most 100. The default is 90. |
 | `autonomy_level` | Autonomy posture level (0 = manual/no auto-merge, 1 = docs-lane auto-merge). |
 
 ---
@@ -1486,10 +1487,16 @@ g8s quota --gate codex:5h:95 --need 10
 
 | Provider | Source | Trust |
 | :--- | :--- | :--- |
-| `codex` | Newest `rate_limits` event in the session files. `codex exec --ephemeral` writes none. | `exact` |
+| `codex` | Session `rate_limits` events and saved g8s samples. Usage cannot decrease in the same reset period. `codex exec --ephemeral` writes no session. | `exact` |
 | `agy` | `agy usage` | `exact` |
-| `opencode` | Local message ledger multiplied by the public Go price list. The 5-hour window is trailing. | `estimate` |
-| `commandcode` | No headless source. | `none` |
+| `opencode` | Local and g8s assistant token counts priced using the public Go price list. The 5-hour window is trailing. | `estimate` |
+| `commandcode` | Failed attempts can report a cooldown. There is no headless usage source. | `none` |
+
+Before g8s removes a disposable CLI home, it saves usage under the state directory's `quota/` folder. Either your own sessions or g8s activity can supply a snapshot. `codex.json` keeps account window samples. `opencode.jsonl` contains timestamps, model and provider IDs and token counts only. When the ledger exceeds 4 MiB, g8s drops entries older than 32 days.
+
+Attempt results include `quota_usage` when available. Codex reports account percentages after the attempt, which can include other sessions. OpenCode reports input, output, reasoning and cache tokens by model.
+
+When a worker receives a recognized Codex or CommandCode limit on standard error with a nonzero exit code, the result includes `E_PROVIDER_QUOTA` and `cooldown_until`. g8s uses the reported reset time, defaults to 15 minutes if it cannot read one, and caps the delay at seven days. Eligible retries wait until at least that time. Snapshots show the active cooldown even when usage is unknown.
 
 | Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -1498,7 +1505,7 @@ g8s quota --gate codex:5h:95 --need 10
 | `--need` | `float` | `0` | Expected cost of the job in points of that window. The gate is open only if used + need fits below the ceiling. |
 | `--max-age` | `duration` | `15m` | Oldest provider sample a gate accepts. |
 
-Exit codes: `0` go or snapshot printed, `1` stop, `2` usage error. A missing source, an unknown window and a sample older than `--max-age` are all a stop.
+The command exits with `0` for go or a printed snapshot, `1` for stop and `2` for a usage error. An active cooldown, a missing source, an unknown window or a sample older than `--max-age` closes the gate. CommandCode gates stay closed after cooldown expiry because usage is unknown.
 
 Environment: `OPENCODE_GO_PLAN` (default `go`), and `OPENCODE_GO_RENEW_DAY`, the day of the month the plan renews. Without the renewal day there is no `monthly` window for opencode.
 

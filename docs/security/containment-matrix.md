@@ -73,3 +73,24 @@ g8s eval run --category assurance --json
 # Live host OS sandbox capability & health check
 g8s doctor --json
 ```
+
+## CLI agent containment
+
+A worker CLI must not inherit the operator's setup. For every attempt, and for direct calls such as `llm-call` and `blind-verify`, g8s does the following.
+
+| CLI | User config | Repository config | Permission |
+| :--- | :--- | :--- | :--- |
+| codex | Disposable home. The copied `config.toml` keeps model, provider and login keys only | Not loaded: the worktree is untrusted in the disposable home | `--sandbox read-only` is forced for read permissions. Writes get `--sandbox workspace-write` unless the template names a sandbox |
+| opencode | Disposable home. The copied `opencode.json` keeps model, provider and permission keys only | Switched off. `AGENTS.md` is copied into the disposable home, so the worker still gets it | Always `--standalone`. Read permissions use the generated agent `g8s-readonly`. Writes use `g8s-write`, which can edit but has no shell, unless the template names an agent |
+| commandcode | Disposable home | Read by the CLI, so MCP servers there are refused | No `--yolo` for read permissions |
+| claude | Yours, including your hooks | Settings and hooks are not loaded (`--setting-sources user`). `CLAUDE.md` still is | `--strict-mcp-config` starts it without MCP servers. Read permissions get only the tools Read, Glob and Grep |
+| agy, qwen, cursor | Yours, so MCP servers there are refused | Read by the CLI, so MCP servers there are refused | Plan mode where the CLI has one |
+
+- **Refusal.** `E_MCP_EXPOSED` names the config files that would start MCP servers. Those servers run with your credentials, and neither the permission profile nor the diff firewall sees what they do. `"allow_mcp": true` in the provider entry accepts the exposure.
+- **Direct calls.** A call on supplied text (`llm-call`, `blind-verify`, `swarm verify`) runs in an empty directory that is removed afterwards.
+- **opencode check.** Before a read-only attempt or direct call, `opencode debug agents` runs in the prepared environment. Unless edit, shell, execute, task, subagent, external_directory, browser and automation all resolve to deny, the attempt is refused with `E_OPENCODE_PERMISSION_PREFLIGHT` and the provider does not start.
+- **Login.** The copy has no refresh token while the login is valid for at least three more hours, so a worker cannot invalidate yours. A login that expires sooner is copied whole. opencode 2.x logins move with `opencode auth export` and `import`.
+- **Windows.** A `.cmd` shim made by npm is replaced with the program it starts, because `cmd.exe` cuts a prompt at the first newline and interprets `&`, `|` and `%NAME%`. For other batch files such a prompt is refused with `E_ARGV_UNSAFE_SHIM`.
+- **Limits.** g8s recognises a CLI by its program name or its provider name. A program that starts it for you, such as `docker run`, gets the flags behind the CLI's name. A wrapped opencode cannot pass the opencode check, so its read-only attempts are refused. Custom CLIs get no MCP check, because g8s does not know their config files. Without a kernel sandbox (Windows), these rules are enforced by the CLI itself.
+
+Check the installed CLI versions with `G8S_LIVE_CONTAINMENT=1 go test -run TestLiveContainment -v ./internal/provider`. Tested with opencode 2.6.5, codex 0.178.0 and commandcode 1.96.2 on Windows 11.

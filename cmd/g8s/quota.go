@@ -84,6 +84,9 @@ func formatQuota(snaps []quota.Snapshot, now time.Time) string {
 	var b strings.Builder
 	for _, s := range snaps {
 		fmt.Fprintf(&b, "%s (%s)\n", s.Provider, strings.Join(slices.DeleteFunc([]string{s.Plan, string(s.Source)}, func(v string) bool { return v == "" }), ", "))
+		if s.CooldownUntil != nil {
+			fmt.Fprintf(&b, "  cooldown until %s\n", s.CooldownUntil.Local().Format(time.RFC3339))
+		}
 		for _, w := range s.Windows {
 			fmt.Fprintf(&b, "  %-8s %5.1f%% used", w.Name, w.UsedPct)
 			if w.Bucket != "" {

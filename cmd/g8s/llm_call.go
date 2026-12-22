@@ -524,10 +524,12 @@ func runLLMCall(args []string) {
 		p = provider.NewHTTPProviderFromConfig(entry)
 	}
 	spec := provider.Spec{
-		Brief:        prompt,
-		Model:        modelID,
-		Effort:       *effortFlag,
-		MaxTokens:    *maxTokensFlag,
+		Brief:     prompt,
+		Model:     modelID,
+		Effort:    *effortFlag,
+		MaxTokens: *maxTokensFlag,
+		// Text in, text out: a CLI provider must not write files or run commands.
+		Permission:   "supplied_text",
 		SystemPrompt: *systemFlag,
 		Timeout:      timeoutDur,
 		Stream:       *streamFlag,

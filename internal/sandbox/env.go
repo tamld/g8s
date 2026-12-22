@@ -137,6 +137,9 @@ func ScrubEnv(baseEnv, taskEnv []string, providerName, tmpDir, gocacheDir, sandb
 		values[k] = v
 	}
 
+	if strings.EqualFold(strings.TrimSpace(providerName), "opencode") {
+		baseEnv = dropOpenCodeConfigEnv(baseEnv)
+	}
 	for _, entry := range baseEnv {
 		k, v, ok := strings.Cut(entry, "=")
 		if !ok || strings.TrimSpace(k) == "" {

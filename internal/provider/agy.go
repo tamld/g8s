@@ -1,14 +1,14 @@
 package provider
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
-	"time"
+
+	"github.com/tamld/g8s/internal/sandbox"
 )
 
 // AgyProvider manages Antigravity (agy) CLI worker execution.
@@ -153,7 +153,7 @@ func (a *AgyProvider) Spawn(ctx context.Context, spec Spec) (Handle, error) {
 		args = append(args, "--model", spec.Model)
 	}
 	if spec.Brief != "" {
-		args = append(args, "--prompt", spec.Brief)
+		args = append(args, "--prompt", sandbox.PromptArgument(spec.Brief))
 	}
 	for _, dir := range spec.AddDirs {
 		args = append(args, "--add-dir", dir)
@@ -167,26 +167,7 @@ func (a *AgyProvider) Spawn(ctx context.Context, spec Spec) (Handle, error) {
 		}
 	}
 
-	cmd := exec.Command(bin, args...)
-	if spec.WorktreeDir != "" {
-		cmd.Dir = spec.WorktreeDir
-	}
-	// Uniform secret scrubbing (#985): the child environment must flow through
-	// sandbox.ScrubEnv like every other CLI provider. scrubProviderEnv combines
-	// os.Environ -> ScrubEnv -> spec.Env overlay, so spec.Env still wins.
-	cmd.Env = scrubProviderEnv("agy", spec.Env)
-	configureSysProcAttr(cmd)
-
-	var stdoutBuf, stderrBuf bytes.Buffer
-	cmd.Stdout = &stdoutBuf
-	cmd.Stderr = &stderrBuf
-
-	start := time.Now()
-	if err := cmd.Start(); err != nil {
-		return nil, codedError(codeSpawnFailed, "failed to start agy process: %w", err)
-	}
-
-	return newProcessHandle("agy", cmd, start, &stdoutBuf, &stderrBuf), nil
+	return startCLI("agy", bin, args, spec)
 }
 
 // TransportKind returns TransportKindProcess for the agy CLI worker.

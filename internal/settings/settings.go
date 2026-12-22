@@ -19,6 +19,8 @@ var (
 	ErrInvalidVal = errors.New("invalid configuration value")
 )
 
+const DefaultRouteQuotaCeiling = 90.0
+
 // AllowedConfigKeys defines the valid configuration keys and their description.
 var AllowedConfigKeys = map[string]string{
 	"data_dir":                   "Directory for g8s database and persistent storage",
@@ -29,6 +31,7 @@ var AllowedConfigKeys = map[string]string{
 	"default_model":              "Default target model for dispatch executions",
 	"default_role":               "Default worker role profile for submitted tasks",
 	"default_provider":           "Default target provider for dispatch executions and queue submissions",
+	"route_quota_ceiling_pct":    "Exclude providers at or above this usage percentage in automatic routing (default 90)",
 	"policy_file":                "Supervisor policy file checked before every dispatch",
 	"log_level":                  "Verbosity level for daemon and CLI operations (debug, info, warn, error)",
 	"submit_rate_limit_per_hour": "Maximum tasks submitted per hour per actor (0 = unlimited)",
@@ -40,20 +43,21 @@ var AllowedConfigKeys = map[string]string{
 
 // Config represents the loaded configuration values.
 type Config struct {
-	DataDir                string `json:"data_dir,omitempty"`
-	Scope                  string `json:"scope,omitempty"`
-	EvidenceDir            string `json:"evidence_dir,omitempty"`
-	EvidenceRetentionDays  string `json:"evidence_retention_days,omitempty"`
-	DefaultTimeout         string `json:"default_timeout,omitempty"`
-	DefaultModel           string `json:"default_model,omitempty"`
-	DefaultRole            string `json:"default_role,omitempty"`
-	DefaultProvider        string `json:"default_provider,omitempty"`
-	LogLevel               string `json:"log_level,omitempty"`
-	SubmitRateLimitPerHour any    `json:"submit_rate_limit_per_hour,omitempty"`
-	AutoRetryEnabled       any    `json:"auto_retry_enabled,omitempty"`
-	AutoRetryMaxPerTask    any    `json:"auto_retry_max_per_task,omitempty"`
-	AutoRetryMaxPerHour    any    `json:"auto_retry_max_per_hour,omitempty"`
-	AutonomyLevel          any    `json:"autonomy_level,omitempty"`
+	DataDir                string  `json:"data_dir,omitempty"`
+	Scope                  string  `json:"scope,omitempty"`
+	EvidenceDir            string  `json:"evidence_dir,omitempty"`
+	EvidenceRetentionDays  string  `json:"evidence_retention_days,omitempty"`
+	DefaultTimeout         string  `json:"default_timeout,omitempty"`
+	DefaultModel           string  `json:"default_model,omitempty"`
+	DefaultRole            string  `json:"default_role,omitempty"`
+	DefaultProvider        string  `json:"default_provider,omitempty"`
+	RouteQuotaCeilingPct   float64 `json:"route_quota_ceiling_pct,omitempty"`
+	LogLevel               string  `json:"log_level,omitempty"`
+	SubmitRateLimitPerHour any     `json:"submit_rate_limit_per_hour,omitempty"`
+	AutoRetryEnabled       any     `json:"auto_retry_enabled,omitempty"`
+	AutoRetryMaxPerTask    any     `json:"auto_retry_max_per_task,omitempty"`
+	AutoRetryMaxPerHour    any     `json:"auto_retry_max_per_hour,omitempty"`
+	AutonomyLevel          any     `json:"autonomy_level,omitempty"`
 }
 
 // Manager coordinates atomic reads and writes of the configuration store.
@@ -117,6 +121,8 @@ func (m *Manager) Get(key string) (any, bool) {
 	switch key {
 	case "data_dir":
 		return pathutil.DefaultDataDir(), true
+	case "route_quota_ceiling_pct":
+		return DefaultRouteQuotaCeiling, true
 	case "scope":
 		return pathutil.ScopeUser, true
 	case "evidence_dir":
@@ -146,12 +152,37 @@ func (m *Manager) List() map[string]any {
 	return out
 }
 
+func quotaCeiling(value any) (float64, error) {
+	n, err := strconv.ParseFloat(strings.TrimSpace(fmt.Sprint(value)), 64)
+	if err != nil || !(n > 0 && n <= 100) {
+		return 0, fmt.Errorf("%w: route_quota_ceiling_pct must be above 0 and at most 100", ErrInvalidVal)
+	}
+	return n, nil
+}
+
+// RouteQuotaCeiling defaults to 90 even for a malformed manual edit.
+func (m *Manager) RouteQuotaCeiling() float64 {
+	value, _ := m.Get("route_quota_ceiling_pct")
+	n, err := quotaCeiling(value)
+	if err != nil {
+		return DefaultRouteQuotaCeiling
+	}
+	return n
+}
+
 // Set updates the value for a key and saves atomically to disk.
 func (m *Manager) Set(key string, value any) error {
 	if _, allowed := AllowedConfigKeys[key]; !allowed {
 		return fmt.Errorf("%w: %q", ErrUnknownKey, key)
 	}
 
+	if key == "route_quota_ceiling_pct" {
+		n, err := quotaCeiling(value)
+		if err != nil {
+			return err
+		}
+		value = n
+	}
 	if key == "evidence_retention_days" {
 		if err := validateEvidenceRetentionDays(value); err != nil {
 			return err

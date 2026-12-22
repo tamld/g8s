@@ -137,10 +137,21 @@ func writeLedger(t *testing.T, env Env, rows map[time.Time]string) {
 	if _, err := db.Exec(`CREATE TABLE session_message (time_created INTEGER, type TEXT, data TEXT)`); err != nil {
 		t.Fatal(err)
 	}
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
 	for at, data := range rows {
-		if _, err := db.Exec(`INSERT INTO session_message VALUES (?, 'assistant', ?)`, at.UnixMilli(), data); err != nil {
+		if _, err := tx.Exec(`INSERT INTO session_message VALUES (?, 'assistant', ?)`, at.UnixMilli(), data); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := tx.Exec(`INSERT INTO session_message VALUES (?, 'user', ?)`, testNow.UnixMilli(), openCodeRow("opencode-go", "m")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
 	}
 }
 

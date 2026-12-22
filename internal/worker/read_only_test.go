@@ -14,11 +14,21 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv(openCodeTestFixtureEnv) != "" {
+		os.Exit(runOpenCodeTestHelper())
+	}
 	if err := testenv.ScrubAmbientDelegationEnv(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	os.Exit(m.Run())
+	home, err := testenv.UseEmptyHome()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(home)
+	os.Exit(code)
 }
 
 func TestReadOnlyEnforcementDecision(t *testing.T) {

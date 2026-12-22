@@ -36,21 +36,21 @@ func envValue(env []string, key string) string {
 }
 
 func TestProviderHomeUnknownProviderUntouched(t *testing.T) {
-	env, err := prepareProviderHome("custom", t.TempDir())
-	if err != nil || env != nil || redirectsProviderHome("custom") {
+	env, err := prepareProviderHome("custom", t.TempDir(), nil, "")
+	if err != nil || env != nil || RedirectsProviderHome("custom") {
 		t.Fatalf("env=%v err=%v, want no redirect", env, err)
 	}
 }
 
 func TestProviderHomeCodexSeedsOnlyAllowlist(t *testing.T) {
 	real := fakeOperatorHome(t, map[string]string{
-		".codex/auth.json":        "auth",
-		".codex/config.toml":      "cfg",
+		".codex/auth.json":        `{"OPENAI_API_KEY":"auth"}`,
+		".codex/config.toml":      "model = \"m\"\n",
 		".codex/sessions/old.log": "history must not be copied",
-		".gitconfig":              "[user]",
+		".gitconfig":              "[user]\n\tname = Ann\n",
 	})
 	attemptTmp := t.TempDir()
-	env, err := prepareProviderHome("Codex", attemptTmp)
+	env, err := prepareProviderHome("Codex", attemptTmp, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,14 +78,14 @@ func TestProviderHomeCodexSeedsOnlyAllowlist(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, ".codex/auth.json"), []byte("refreshed"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(real, ".codex/auth.json")); string(b) != "auth" {
+	if b, _ := os.ReadFile(filepath.Join(real, ".codex/auth.json")); string(b) != `{"OPENAI_API_KEY":"auth"}` {
 		t.Fatalf("operator auth.json changed: %q", b)
 	}
 }
 
 func TestProviderHomeMissingSeedsAreSkipped(t *testing.T) {
 	fakeOperatorHome(t, nil)
-	env, err := prepareProviderHome("opencode", t.TempDir())
+	env, err := prepareProviderHome("opencode", t.TempDir(), nil, "")
 	if err != nil || envValue(env, "HOME") == "" || envValue(env, "CODEX_HOME") != "" {
 		t.Fatalf("env=%v err=%v", env, err)
 	}
@@ -93,11 +93,11 @@ func TestProviderHomeMissingSeedsAreSkipped(t *testing.T) {
 
 func TestProviderHomeFailsClosed(t *testing.T) {
 	fakeOperatorHome(t, map[string]string{".commandcode/auth.json": strings.Repeat("x", maxProviderSeedBytes+1)})
-	if _, err := prepareProviderHome("commandcode", ""); err == nil {
+	if _, err := prepareProviderHome("commandcode", "", nil, ""); err == nil {
 		t.Fatal("empty attempt tmp dir accepted")
 	}
 	attemptTmp := t.TempDir()
-	if _, err := prepareProviderHome("commandcode", attemptTmp); err == nil {
+	if _, err := prepareProviderHome("commandcode", attemptTmp, nil, ""); err == nil {
 		t.Fatal("oversize seed accepted")
 	}
 	if _, err := os.Stat(filepath.Join(attemptTmp, providerHomeDirName)); !os.IsNotExist(err) {
@@ -106,7 +106,7 @@ func TestProviderHomeFailsClosed(t *testing.T) {
 }
 
 func TestPrepareRedirectsProviderHomeAndCleansUp(t *testing.T) {
-	fakeOperatorHome(t, map[string]string{".codex/auth.json": "auth"})
+	fakeOperatorHome(t, map[string]string{".codex/auth.json": `{"OPENAI_API_KEY":"auth"}`})
 	runDir := t.TempDir()
 	launch, err := Prepare(Config{
 		Argv:         []string{"true"},
@@ -141,7 +141,7 @@ func TestProviderHomeOpencodeFollowsHomeFileRefs(t *testing.T) {
 		".config/opencode/.secrets/unlisted": "not referenced",
 	})
 	base := t.TempDir()
-	if _, err := prepareProviderHome("opencode", base); err != nil {
+	if _, err := prepareProviderHome("opencode", base, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	home := filepath.Join(base, providerHomeDirName)

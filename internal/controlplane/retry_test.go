@@ -335,6 +335,34 @@ func TestResubmitTask_HappyPath(t *testing.T) {
 	}
 }
 
+func TestResubmitTaskQuotaCooldown(t *testing.T) {
+	clock := newFakeClock()
+	store, _ := newTestStoreWithClock(t, clock)
+	orig, err := store.SubmitTask(t.Context(), SubmitTaskRequest{IdempotencyKey: "quota", Role: "collector", Permission: "read_only", Model: "m", AddDirs: []string{testScopeDir}, Payload: json.RawMessage(`{"prompt":"test"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	until := clock.Now().Add(2 * time.Hour)
+	failTaskInDB(t, store.db, orig.TaskID, "quota", float64(clock.Now().Unix()))
+	if _, err := store.db.Exec(`UPDATE tasks SET result_json=json_object('ok',json('false'),'code','E_PROVIDER_QUOTA','cooldown_until',?) WHERE task_id=?`, until.Format(time.RFC3339), orig.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.ResubmitTask(t.Context(), orig.TaskID, ResubmitOpts{Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := store.GetTask(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var req struct {
+		NotBefore float64 `json:"not_before"`
+	}
+	if err := json.Unmarshal(next.Request, &req); err != nil || req.NotBefore != float64(until.Unix()) {
+		t.Fatalf("retry %s %v", next.Request, err)
+	}
+}
+
 // 3. Budget: 3rd resubmit of same original refused; 11th in an hour refused (inject clock).
 func TestResubmitTask_Budget(t *testing.T) {
 	clock := newFakeClock()

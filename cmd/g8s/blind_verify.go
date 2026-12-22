@@ -536,12 +536,13 @@ Respond with a JSON object matching:
 		sb.WriteString("\n=== END PACKET ===\n")
 
 		spec := provider.Spec{
-			Brief:     sb.String(),
-			Model:     model,
-			Effort:    effort,
-			MaxTokens: maxTokens,
-			Timeout:   timeout,
-			TraceID:   traceID,
+			Brief:      sb.String(),
+			Permission: "supplied_text",
+			Model:      model,
+			Effort:     effort,
+			MaxTokens:  maxTokens,
+			Timeout:    timeout,
+			TraceID:    traceID,
 		}
 		start := time.Now()
 		res, err := callVerifier(ctx, httpProv, spec)

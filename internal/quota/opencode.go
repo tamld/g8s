@@ -9,6 +9,7 @@ import (
 	"maps"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,7 +25,8 @@ type openCodeTokens struct {
 	Output    float64 `json:"output"`
 	Reasoning float64 `json:"reasoning"`
 	Cache     struct {
-		Read float64 `json:"read"`
+		Read  float64 `json:"read"`
+		Write float64 `json:"write,omitempty"`
 	} `json:"cache"`
 }
 
@@ -52,8 +54,16 @@ func probeOpenCode(ctx context.Context, env Env) (Snapshot, error) {
 	if plan == "" {
 		plan = "go"
 	}
-	if _, err := os.Stat(openCodeDatabase(env)); err != nil {
-		return Snapshot{}, fmt.Errorf("opencode ledger: %w", err)
+	db := openCodeDatabase(env)
+	_, dbErr := os.Stat(db)
+	var ledger string
+	ledgerErr := os.ErrNotExist
+	if env.StateDir != "" {
+		ledger = filepath.Join(env.StateDir, "quota", "opencode.jsonl")
+		_, ledgerErr = os.Stat(ledger)
+	}
+	if dbErr != nil && ledgerErr != nil {
+		return Snapshot{}, fmt.Errorf("opencode ledger: %w", dbErr)
 	}
 	models, note, err := loadOpenCodeCatalog(ctx, env, plan)
 	if err != nil {
@@ -62,11 +72,14 @@ func probeOpenCode(ctx context.Context, env Env) (Snapshot, error) {
 	now := env.Now().UTC()
 	windows, windowNote := openCodeWindows(now, env.Getenv("OPENCODE_GO_RENEW_DAY"))
 	unpriced := map[string]bool{}
-	err = eachOpenCodeMessage(ctx, openCodeDatabase(env), now.AddDate(0, 0, -31), func(at time.Time, msg openCodeMessage) {
+	visit := func(at time.Time, msg openCodeMessage) error {
+		if msg.Model.ProviderID != "opencode-go" {
+			return nil
+		}
 		model, ok := models[msg.Model.ID]
 		if !ok {
 			unpriced[msg.Model.ID] = true
-			return
+			return nil
 		}
 		fraction := model.usd(msg.Tokens, at) / model.Go.MonthlyUsage[plan]
 		for i := range windows {
@@ -74,9 +87,17 @@ func probeOpenCode(ctx context.Context, env Env) (Snapshot, error) {
 				windows[i].fraction += fraction
 			}
 		}
-	})
-	if err != nil {
-		return Snapshot{}, err
+		return nil
+	}
+	since := now.AddDate(0, 0, -31)
+	if dbErr == nil {
+		dbErr = eachOpenCodeMessage(ctx, db, since, 0, visit)
+	}
+	if ledgerErr == nil {
+		ledgerErr = readLedger(ctx, ledger, since, visit)
+	}
+	if dbErr != nil && ledgerErr != nil {
+		return Snapshot{}, dbErr
 	}
 	snap := Snapshot{Provider: "opencode", Source: SourceEstimate, Plan: plan}
 	for _, w := range windows {
@@ -121,13 +142,21 @@ func renewal(year int, month time.Month, day int) time.Time {
 	return time.Date(last.Year(), last.Month(), min(day, last.Day()), 0, 0, 0, 0, time.UTC)
 }
 
-func eachOpenCodeMessage(ctx context.Context, path string, since time.Time, visit func(time.Time, openCodeMessage)) (err error) {
-	db, err := sql.Open("sqlite", pathutil.SQLiteURI(path, "mode=ro"))
+func eachOpenCodeMessage(ctx context.Context, path string, since time.Time, limit int, visit func(time.Time, openCodeMessage) error) (err error) {
+	db, err := sql.Open("sqlite", pathutil.SQLiteURI(path, "mode=ro&_pragma=trusted_schema(0)"))
 	if err != nil {
 		return fmt.Errorf("open opencode ledger: %w", err)
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	rows, err := db.QueryContext(ctx, `SELECT time_created, data FROM session_message WHERE type = 'assistant' AND time_created >= ?`, since.UnixMilli())
+	query := `SELECT time_created, data FROM session_message WHERE type = 'assistant' AND time_created >= ?`
+	if limit > 0 {
+		var kind string
+		if err := db.QueryRowContext(ctx, `SELECT type FROM pragma_table_list WHERE name='session_message' AND schema='main'`).Scan(&kind); err != nil || kind != "table" {
+			return errors.New("invalid opencode message table")
+		}
+		query += fmt.Sprintf(" AND length(CAST(data AS BLOB)) <= 1048576 LIMIT %d", limit)
+	}
+	rows, err := db.QueryContext(ctx, query, since.UnixMilli())
 	if err != nil {
 		return fmt.Errorf("read opencode ledger: %w", err)
 	}
@@ -140,10 +169,13 @@ func eachOpenCodeMessage(ctx context.Context, path string, since time.Time, visi
 		}
 		var msg openCodeMessage
 		if err := json.Unmarshal(data, &msg); err != nil {
+			if limit > 0 {
+				continue
+			}
 			return fmt.Errorf("parse opencode message: %w", err)
 		}
-		if msg.Model.ProviderID == "opencode-go" {
-			visit(time.UnixMilli(created), msg)
+		if err := visit(time.UnixMilli(created), msg); err != nil {
+			return err
 		}
 	}
 	return rows.Err()

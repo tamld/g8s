@@ -1,15 +1,16 @@
 package provider
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tamld/g8s/internal/quota"
+	"github.com/tamld/g8s/internal/sandbox"
 )
 
 // Typed provider-boundary refusal codes surfaced on worker results (#825).
@@ -38,8 +39,6 @@ func (r ProviderRefusal) Reason() string {
 	return out
 }
 
-var providerRetryAtPattern = regexp.MustCompile(`(?i)try\s+again\s+at\s+(.+?)(?:\.|\s*$)`)
-
 func isCodexTurnContinuationMarker(rawLine string) bool {
 	return rawLine == "--------" ||
 		rawLine == "user" ||
@@ -63,10 +62,11 @@ func isTopLevelCodexRefusalLine(rawLine string) bool {
 		isUsageLimitLine(rawLine)
 }
 
-// sanitizeStderrForRefusal removes echoed user prompts, shell tool output blocks,
+// RefusalStderr removes echoed user prompts, shell tool output blocks,
 // echoed assistant responses (both with and without Codex hook markers), and
 // unified git diff blocks from CLI stderr before refusal classification.
-func sanitizeStderrForRefusal(stderr string) string {
+func RefusalStderr(stderr string) string {
+	stderr = quota.PlainQuotes(stderr)
 	isCodexTranscript := strings.Contains(stderr, "OpenAI Codex") ||
 		strings.Contains(stderr, "\n--------\nuser\n") ||
 		strings.HasPrefix(stderr, "--------\nuser\n")
@@ -185,7 +185,7 @@ func sanitizeStderrForRefusal(stderr string) string {
 // ClassifyProviderStderrRefusal detects provider refusals printed to stderr while the
 // CLI may still exit 0 with empty stdout (#825, #810).
 func ClassifyProviderStderrRefusal(stderr string) (ProviderRefusal, bool) {
-	cleaned := sanitizeStderrForRefusal(stderr)
+	cleaned := RefusalStderr(stderr)
 	lower := strings.ToLower(strings.TrimSpace(cleaned))
 	if lower == "" {
 		return ProviderRefusal{}, false
@@ -195,7 +195,7 @@ func ClassifyProviderStderrRefusal(stderr string) (ProviderRefusal, bool) {
 		return ProviderRefusal{
 			Code:    ErrCodeProviderQuotaExhausted,
 			Message: extractRefusalSummary(cleaned, "usage limit"),
-			RetryAt: parseProviderRetryAt(cleaned, time.Now()),
+			RetryAt: quota.ProviderRetryAt(cleaned, time.Now()),
 		}, true
 	}
 
@@ -257,29 +257,6 @@ func firstNonEmptyLine(text string) string {
 		}
 	}
 	return strings.TrimSpace(text)
-}
-
-func parseProviderRetryAt(stderr string, now time.Time) string {
-	m := providerRetryAtPattern.FindStringSubmatch(stderr)
-	if len(m) < 2 {
-		return ""
-	}
-	raw := strings.TrimSpace(m[1])
-	if raw == "" {
-		return ""
-	}
-	loc := now.Location()
-	layouts := []string{"3:04 PM", "3:04PM", "15:04", "15:04:05"}
-	for _, layout := range layouts {
-		if ts, err := time.ParseInLocation(layout, raw, loc); err == nil {
-			combined := time.Date(now.Year(), now.Month(), now.Day(), ts.Hour(), ts.Minute(), ts.Second(), 0, loc)
-			if combined.Before(now) {
-				combined = combined.Add(24 * time.Hour)
-			}
-			return combined.Format(time.RFC3339)
-		}
-	}
-	return raw
 }
 
 // codexFinalizeReceipt applies typed refusal classification for codex subprocess receipts.
@@ -389,30 +366,17 @@ func (c *CodexProvider) Spawn(ctx context.Context, spec Spec) (Handle, error) {
 	if strings.EqualFold(strings.TrimSpace(spec.Permission), "read_only") {
 		args = append(args, "--sandbox", "read-only")
 	}
+	if strings.EqualFold(strings.TrimSpace(spec.Permission), "supplied_text") {
+		args = append(args, "--skip-git-repo-check") // its directory need not be a repository
+	}
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
 	if spec.Brief != "" {
-		args = append(args, spec.Brief)
+		args = append(args, sandbox.PromptArgument(spec.Brief))
 	}
 
-	cmd := exec.Command(bin, args...)
-	if spec.WorktreeDir != "" {
-		cmd.Dir = spec.WorktreeDir
-	}
-	cmd.Env = scrubProviderEnv("codex", spec.Env)
-	configureSysProcAttr(cmd)
-
-	var stdoutBuf, stderrBuf bytes.Buffer
-	cmd.Stdout = &stdoutBuf
-	cmd.Stderr = &stderrBuf
-
-	start := time.Now()
-	if err := cmd.Start(); err != nil {
-		return nil, codedError(codeSpawnFailed, "failed to start codex process: %w", err)
-	}
-
-	return newProcessHandle("codex", cmd, start, &stdoutBuf, &stderrBuf), nil
+	return startCLI("codex", bin, args, spec)
 }
 
 // TransportKind returns TransportKindProcess for the codex CLI worker.

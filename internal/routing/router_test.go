@@ -43,6 +43,35 @@ func sampleManifest() *config.File {
 	}
 }
 
+func TestRouteExclusions(t *testing.T) {
+	t.Setenv("G8S_STATE_DIR", t.TempDir())
+	t.Setenv("G8S_ROUTER_MODE", "off")
+	manifest := sampleManifest()
+	manifest.Providers[0].Models[0].ID = "free"
+	req := routing.RouteRequest{Manifest: manifest, Exclude: map[string]string{"agy": "full", "claude": "cooldown"}}
+	for _, permission := range []string{"read_only", "workspace_write"} {
+		req.Permission = permission
+		d, err := routing.Route(t.Context(), req)
+		if err != nil || d.Provider != "ollama" || routing.RouteDeterministic(req).Provider != "ollama" {
+			t.Fatalf("%s: %+v %v", permission, d, err)
+		}
+	}
+	req.Exclude["ollama"] = "capacity"
+	d, err := routing.Route(t.Context(), req)
+	if err == nil || d.Provider != "" || routing.RouteDeterministic(req).Provider != "" {
+		t.Fatalf("all excluded: %+v %v", d, err)
+	}
+	for p, reason := range req.Exclude {
+		if !strings.Contains(err.Error(), p) || !strings.Contains(err.Error(), reason) {
+			t.Errorf("missing %s: %v", p, err)
+		}
+	}
+	req.Manifest = &config.File{Providers: []config.ProviderEntry{{Name: "agy"}}}
+	if d, err := routing.Route(t.Context(), req); err == nil || d.Provider != "" {
+		t.Fatalf("fallback: %+v %v", d, err)
+	}
+}
+
 // TestRoute_DeterministicFixtures tests table-driven deterministic routing across
 // the six benchmark fixture classes.
 func TestRoute_DeterministicFixtures(t *testing.T) {

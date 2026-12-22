@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tamld/g8s/internal/config"
+	"github.com/tamld/g8s/internal/quota"
 	"github.com/tamld/g8s/internal/sandbox"
 )
 
@@ -62,6 +63,7 @@ type Spec struct {
 
 // Receipt records the outcome of a worker subprocess or HTTP request execution.
 type Receipt struct {
+	QuotaUsage        *quota.Usage                     `json:"quota_usage,omitempty"`
 	TaskID            string                           `json:"task_id,omitempty"`
 	Provider          string                           `json:"provider"`
 	TransportKind     TransportKind                    `json:"transport_kind,omitempty"`

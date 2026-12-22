@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+0.27.2 was tagged on a commit outside `main`, so the release gate stopped it and no files were published. Its changes ship here for the first time.
+
+### Security
+
+Three advisories are fixed. They affect every version up to and including 0.27.1. Upgrade if you run `codex`, `opencode`, `commandcode`, `cursor`, `qwen` or `agy` as workers.
+
+- **Workers inherited the operator's MCP servers (GHSA-r5gr-frqp-7r22, critical).** A worker CLI loaded MCP servers from the operator's and the repository's config and could use them with the operator's credentials. `opencode run` could also execute in the operator's background service, outside the attempt. Workers now get a disposable home with filtered config, `opencode` always runs with `--standalone`, and an attempt that would still load MCP servers is refused with `E_MCP_EXPOSED`.
+- **Built-in commands inherited the provider's sandbox (GHSA-f39x-533p-7x9r, high).** `read_only` opencode workers ran the `build` agent, and codex writers used the operator's `sandbox_mode`. Both permissions are now set explicitly and checked before the provider starts.
+- **Prompts passed through `cmd.exe` on Windows (GHSA-gv67-vv42-p6w3, high).** An npm `.cmd` shim cut a prompt at the first newline and interpreted `&`, `|` and `%NAME%`. g8s now starts the program behind the shim, or refuses with `E_ARGV_UNSAFE_SHIM`.
+
+- **Repositories could run commands through Claude Code hooks (part of GHSA-r5gr-frqp-7r22).** A `claude` worker executed hooks from `.claude/settings.json` in its worktree. Project settings are no longer loaded.
+
+See [CLI agent containment](docs/security/containment-matrix.md#cli-agent-containment).
+
+### Breaking
+
+- A `read_only` task for a custom CLI is refused unless its provider entry has `"enforcement": "in-process"`. Before, nothing enforced the permission.
+- `opencode` writers have no shell. Name your own agent in the provider's `args` to change that.
+- Providers whose config declares MCP servers are refused. `"allow_mcp": true` accepts the exposure.
+- `blind-verify` requires `--provider`.
+- `reflex verify` reports `jev_risk_score` in place of `quality`, and uses exit codes 0 to 3 (#1072).
+- An invalid providers file stops `llm-call`. Before, it was ignored.
+
+### Added
+
+- **`g8s quota`** shows the used share of each subscription window and answers whether a job may start (#1070). It includes the usage of workers.
+- **Quota-aware routing**: `submit --route auto` skips a provider at or above `route_quota_ceiling_pct` (default 90), or one that refused work because of a plan limit. The refusal ends as `E_PROVIDER_QUOTA`, and the task waits until the limit resets (#1070).
+- **Supervisor policy**: rules in a JSON file for providers, models, roles, effort, reviewer independence and quota, checked on every dispatch path (#1092). See [policy.md](docs/user-guide/policy.md).
+- **`g8s swarm verify`** checks one item per call with several verifiers. `g8s converge --records` combines saved results (#1091).
+- **`g8s outcome`** records verified results and tells an unclear packet from a model that cannot do the job (#1073).
+- `llm-call` streams long answers and can restrict the TLS issuers of a provider (#1090).
+- `--effort` reaches codex, opencode and commandcode, and custom templates through `{effort}` (#1069).
+- `worker_context` replaces the repository's agent instructions with a short charter in read-only worktrees (#1076).
+- `coordinator mesh` lists its operations and input schemas, and names the field that failed (#1089).
+
+### Fixed
+
+- A write by a read-only `agy` attempt in your checkout is detected (#1107). Set `G8S_SHARED_TREE_WRITES=report` if other processes edit the same checkout.
+- The plan-limit message of current codex versions is recognised. It uses a typographic apostrophe.
+- An empty answer is no longer a success, and the provider's exit code is stored (#1099).
+- `submit` never uses another provider's default model (#1088).
+- `submit` and `worker` read the same providers file (#1075, #776).
+- A failed `git worktree add` leaves no branch behind, and Windows path limits are reported early (#1068).
+- Git-ignored files written by a read-only attempt are reported, and no longer fail it with thousands of entries (#1071).
+- `reflex` tries the next key after 401 or 403 (#1074).
+- `orchestrate` leaves its worktree before removing it, so the removal works on Windows.
+- `ai_lint.sh` and `brief_lint.sh` checked no files on Windows and passed.
+
+### Changed
+
+- The site deployment runs in the `production` environment, which accepts only `main` (#1018).
+- Go 1.26.12 (GO-2026-7052).
+
 ## [0.27.2] - 2026-11-28
 
 ### Added

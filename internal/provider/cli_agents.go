@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -155,26 +154,10 @@ func (o *OpenCodeProvider) Spawn(ctx context.Context, spec Spec) (Handle, error)
 		args = append(args, "--model", model)
 	}
 	if spec.Brief != "" {
-		args = append(args, spec.Brief)
+		args = append(args, sandbox.PromptArgument(spec.Brief))
 	}
 
-	cmd := exec.Command(bin, args...)
-	if spec.WorktreeDir != "" {
-		cmd.Dir = spec.WorktreeDir
-	}
-	cmd.Env = scrubProviderEnv("opencode", spec.Env)
-	configureSysProcAttr(cmd)
-
-	var stdoutBuf, stderrBuf bytes.Buffer
-	cmd.Stdout = &stdoutBuf
-	cmd.Stderr = &stderrBuf
-
-	start := time.Now()
-	if err := cmd.Start(); err != nil {
-		return nil, codedError(codeSpawnFailed, "failed to start opencode process: %w", err)
-	}
-
-	return newProcessHandle("opencode", cmd, start, &stdoutBuf, &stderrBuf), nil
+	return startCLI("opencode", bin, args, spec)
 }
 
 // CommandCodeProvider manages CommandCode CLI worker execution (DELTA-39).
@@ -274,26 +257,10 @@ func (c *CommandCodeProvider) Spawn(ctx context.Context, spec Spec) (Handle, err
 		args = append(args, "--effort", effort)
 	}
 	if spec.Brief != "" {
-		args = append(args, "-p", spec.Brief)
+		args = append(args, "-p", sandbox.PromptArgument(spec.Brief))
 	}
 
-	cmd := exec.Command(bin, args...)
-	if spec.WorktreeDir != "" {
-		cmd.Dir = spec.WorktreeDir
-	}
-	cmd.Env = scrubProviderEnv("commandcode", spec.Env)
-	configureSysProcAttr(cmd)
-
-	var stdoutBuf, stderrBuf bytes.Buffer
-	cmd.Stdout = &stdoutBuf
-	cmd.Stderr = &stderrBuf
-
-	start := time.Now()
-	if err := cmd.Start(); err != nil {
-		return nil, codedError(codeSpawnFailed, "failed to start commandcode process: %w", err)
-	}
-
-	return newProcessHandle("commandcode", cmd, start, &stdoutBuf, &stderrBuf), nil
+	return startCLI("commandcode", bin, args, spec)
 }
 
 // QwenProvider manages Qwen Code CLI worker execution.
@@ -392,26 +359,10 @@ func (q *QwenProvider) Spawn(ctx context.Context, spec Spec) (Handle, error) {
 		args = append(args, "--model", spec.Model)
 	}
 	if spec.Brief != "" {
-		args = append(args, "-p", spec.Brief)
+		args = append(args, "-p", sandbox.PromptArgument(spec.Brief))
 	}
 
-	cmd := exec.Command(bin, args...)
-	if spec.WorktreeDir != "" {
-		cmd.Dir = spec.WorktreeDir
-	}
-	cmd.Env = scrubProviderEnv("qwen", spec.Env)
-	configureSysProcAttr(cmd)
-
-	var stdoutBuf, stderrBuf bytes.Buffer
-	cmd.Stdout = &stdoutBuf
-	cmd.Stderr = &stderrBuf
-
-	start := time.Now()
-	if err := cmd.Start(); err != nil {
-		return nil, codedError(codeSpawnFailed, "failed to start qwen process: %w", err)
-	}
-
-	return newProcessHandle("qwen", cmd, start, &stdoutBuf, &stderrBuf), nil
+	return startCLI("qwen", bin, args, spec)
 }
 
 // ResolveCursorAPIKey resolves CURSOR_API_KEY from environment or local .env files
@@ -684,32 +635,16 @@ func (c *CursorProvider) Spawn(ctx context.Context, spec Spec) (Handle, error) {
 		}
 	}
 	if prompt != "" {
-		args = append(args, prompt)
+		args = append(args, sandbox.PromptArgument(prompt))
 	}
 
-	cmd := exec.Command(bin, args...)
-	if spec.WorktreeDir != "" {
-		cmd.Dir = spec.WorktreeDir
-	}
 	var cursorExtra []string
 	if os.Getenv("CURSOR_API_KEY") == "" {
 		if apiKey := ResolveCursorAPIKey(); apiKey != "" {
 			cursorExtra = append(cursorExtra, "CURSOR_API_KEY="+apiKey)
 		}
 	}
-	cmd.Env = scrubProviderEnv("cursor", spec.Env, cursorExtra...)
-	configureSysProcAttr(cmd)
-
-	var stdoutBuf, stderrBuf bytes.Buffer
-	cmd.Stdout = &stdoutBuf
-	cmd.Stderr = &stderrBuf
-
-	start := time.Now()
-	if err := cmd.Start(); err != nil {
-		return nil, codedError(codeSpawnFailed, "failed to start cursor process: %w", err)
-	}
-
-	return newProcessHandle("cursor", cmd, start, &stdoutBuf, &stderrBuf), nil
+	return startCLI("cursor", bin, args, spec, cursorExtra...)
 }
 
 // TransportKind returns TransportKindProcess for opencode.

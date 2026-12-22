@@ -174,6 +174,19 @@ var (
 	}
 )
 
+// quotaRetryTime uses the typed worker verdict, never quoted provider output.
+func quotaRetryTime(raw []byte) float64 {
+	var verdict struct {
+		OK    *bool     `json:"ok"`
+		Code  string    `json:"code"`
+		Until time.Time `json:"cooldown_until"`
+	}
+	if json.Unmarshal(raw, &verdict) != nil || verdict.OK == nil || *verdict.OK || verdict.Code != "E_PROVIDER_QUOTA" || verdict.Until.IsZero() {
+		return 0
+	}
+	return float64(verdict.Until.UnixNano()) / 1e9
+}
+
 // ClassifyRetryable evaluates whether a failed task is eligible for auto-retry
 // following ADR-0029 D1 (strict deny-by-default).
 //
@@ -258,6 +271,9 @@ func ClassifyRetryable(resultJSON string, lastError string) RetryClass {
 	}
 
 	// 3. Check RETRYABLE classes
+	if quotaRetryTime([]byte(trimmedResult)) > 0 {
+		return RetryClassRetryable
+	}
 	// A. Timeout
 	if hasJSON && parsedEnvelope.Error != nil && strings.EqualFold(parsedEnvelope.Error.Code, "E_TIMEOUT") {
 		return RetryClassRetryable
@@ -645,7 +661,7 @@ ORDER BY created_at ASC;`
 	if orig.CompletedAt != nil && *orig.CompletedAt > 0 {
 		baseTime = *orig.CompletedAt
 	}
-	notBefore := baseTime + backoff.Seconds()
+	notBefore := max(baseTime+backoff.Seconds(), quotaRetryTime(orig.Result))
 
 	payloadMap["retry_of"] = origTaskID
 	payloadMap["retry_attempt"] = attemptCount

@@ -49,6 +49,30 @@ type codexSample struct {
 // probeCodex reads the newest rate_limits event that a codex run wrote to its
 // session files.
 func probeCodex(ctx context.Context, env Env) (Snapshot, error) {
+	snap, err := localCodex(ctx, env)
+	if env.StateDir == "" {
+		return snap, err
+	}
+	stored, readErr := readWindows(filepath.Join(env.StateDir, "quota", "codex.json"))
+	if readErr != nil || len(stored) == 0 {
+		return snap, err
+	}
+	snap.Provider = "codex"
+	snap.Source = SourceExact
+	for _, w := range stored {
+		i := slices.IndexFunc(snap.Windows, func(v Window) bool { return v.Name == w.Name })
+		if i < 0 {
+			snap.Windows = append(snap.Windows, w)
+			continue
+		}
+		// The operator's own session is trusted: a newer one wins, which
+		// mergeWindow does by refusing older samples.
+		snap.Windows[i] = mergeWindow(snap.Windows[i], w)
+	}
+	return snap, nil
+}
+
+func localCodex(ctx context.Context, env Env) (Snapshot, error) {
 	files, err := newestSessions(codexSessionsDir(env))
 	if err != nil {
 		return Snapshot{}, err

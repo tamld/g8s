@@ -40,17 +40,19 @@ type Window struct {
 
 // Snapshot is the state of one provider. Without windows, Note says why.
 type Snapshot struct {
-	Provider string   `json:"provider"`
-	Source   Source   `json:"source"`
-	Plan     string   `json:"plan,omitempty"`
-	Windows  []Window `json:"windows,omitempty"`
-	Note     string   `json:"note,omitempty"`
+	CooldownUntil *time.Time `json:"cooldown_until,omitempty"`
+	Provider      string     `json:"provider"`
+	Source        Source     `json:"source"`
+	Plan          string     `json:"plan,omitempty"`
+	Windows       []Window   `json:"windows,omitempty"`
+	Note          string     `json:"note,omitempty"`
 }
 
 // Env is everything a probe may touch, so that tests need no real home
 // directory, network or CLI.
 type Env struct {
 	Home     string
+	StateDir string
 	CacheDir string
 	Now      func() time.Time
 	Getenv   func(string) string
@@ -94,7 +96,12 @@ func Read(ctx context.Context, env Env, provider string) (Snapshot, error) {
 		}
 		snap, err := p.probe(ctx, env)
 		if err != nil {
-			return Snapshot{Provider: provider, Source: SourceNone, Note: err.Error()}, nil
+			snap = Snapshot{Provider: provider, Source: SourceNone, Note: err.Error()}
+		}
+		if env.StateDir != "" {
+			if cd, ok := ActiveCooldown(env.StateDir, provider, env.Now()); ok {
+				snap.CooldownUntil = &cd.Until
+			}
 		}
 		return snap, nil
 	}
@@ -104,7 +111,7 @@ func Read(ctx context.Context, env Env, provider string) (Snapshot, error) {
 func probeCommandCode(context.Context, Env) (Snapshot, error) {
 	return Snapshot{
 		Provider: "commandcode", Source: SourceNone,
-		Note: "no headless usage source; the limit is only visible in worker output",
+		Note: "no headless usage source; only failed provider calls report limits",
 	}, nil
 }
 
@@ -150,6 +157,9 @@ func (g Gate) Check(snap Snapshot, now time.Time) Decision {
 	head := g.Provider + " " + g.Window
 	stop := func(format string, args ...any) Decision {
 		return Decision{Reason: head + ": " + fmt.Sprintf(format, args...)}
+	}
+	if snap.CooldownUntil != nil && now.Before(*snap.CooldownUntil) {
+		return stop("cooldown until %s", snap.CooldownUntil.Format(time.RFC3339))
 	}
 	if snap.Source != SourceExact && snap.Source != SourceEstimate {
 		return stop("no usable source (%s)", snap.Note)
