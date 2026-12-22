@@ -150,6 +150,9 @@ func writeCommitIdentity(realHome, home string) error {
 		if err := exec.Command("git", "config", "--file", config, key, strings.TrimSpace(string(value))).Run(); err != nil {
 			return err
 		}
+		if err := os.Chmod(config, 0o600); err != nil { // git creates it with the umask
+			return err
+		}
 	}
 	return nil
 }
