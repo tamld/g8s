@@ -12,6 +12,7 @@ The `g8s` binary is the self-describing, single entry point for task submission,
 | `AGY_BIN` | Explicit worker binary path (overrides PATH lookup) | Resolved from `PATH` |
 | `G8S_PROVIDERS_CONFIG` | Path to custom provider configuration JSON file; wins over `G8S_PROVIDERS` in every command | unset |
 | `G8S_PROVIDERS` | Path to custom provider configuration JSON file | `~/.config/g8s/providers.json` |
+| `G8S_IGNORED_WRITES` | `fail` makes git-ignored files written by a read-only attempt a contract violation. By default they are only reported as `ignored_paths_written` in the result, because the worktree is discarded | unset |
 
 ---
 

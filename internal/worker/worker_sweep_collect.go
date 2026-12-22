@@ -718,6 +718,7 @@ func (s *Supervisor) collect(
 		if success && (deliverableDir != "" || req.ClaimBinding != nil) {
 			var allowedPaths, violations []string
 			var claim *receipt.ClaimBinding
+			var ignoredWrites []string
 			var dfErr error
 			if !isDiffFirewallReadPermission(permission) {
 				allowedPaths, dfErr = resolveReceiptAllowedPaths(receiptID)
@@ -733,18 +734,18 @@ func (s *Supervisor) collect(
 					Claim:           claim,
 					BaselineIgnored: baselineIgnored,
 					CheckIgnored:    true,
+					ignoredWrites:   ignoredWriteSink(permission, &ignoredWrites),
 				})
 			}
+			wr.IgnoredWrites = newPathSummary(ignoredWrites)
 			if dfErr != nil {
 				wr = workerResult{
-					OK:      false,
-					Status:  "contract_violation",
-					Reason:  dfErr.Error(),
-					Summary: "post-run worktree diff firewall could not attest file mutations",
-					ContractViolation: mustJSON(map[string]any{
-						"policy":          "worktree_diff_firewall",
-						"path_violations": violations,
-					}),
+					OK:                false,
+					Status:            "contract_violation",
+					Reason:            dfErr.Error(),
+					Summary:           "post-run worktree diff firewall could not attest file mutations",
+					IgnoredWrites:     wr.IgnoredWrites,
+					ContractViolation: firewallViolation(violations),
 				}
 				success = false
 				finishErr = firstNonEmpty(finishErr, wr.Reason)

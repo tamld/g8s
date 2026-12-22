@@ -890,6 +890,9 @@ func mustResultJSON(wr workerResult, stdout, stderr string) json.RawMessage {
 		// same central sanitization as stdout, no exceptions.
 		envelope["response"] = sanitizeTrack(wr.Response, "response", &altered)
 	}
+	if wr.IgnoredWrites != nil {
+		envelope["ignored_paths_written"] = wr.IgnoredWrites
+	}
 	if len(wr.ContractViolation) > 0 {
 		envelope["contract_violation"] = wr.ContractViolation
 	}

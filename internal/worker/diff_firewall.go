@@ -134,6 +134,10 @@ type DiffFirewallOptions struct {
 	Claim           *receipt.ClaimBinding
 	BaselineIgnored map[string]IgnoredFileStamp
 	CheckIgnored    bool
+
+	// ignoredWrites, when set, receives the git-ignored paths that a read
+	// attempt wrote inside its throwaway worktree, instead of failing on them.
+	ignoredWrites *[]string
 }
 
 var exemptCLIRuntimeDirs = []string{
@@ -302,6 +306,11 @@ func parsePorcelainZRecords(out []byte, worktreeDir, permission string, opts Dif
 			continue
 		}
 
+		if xy == "!!" && opts.ignoredWrites != nil && claim == nil && !isGovernancePath(relSlash) {
+			*opts.ignoredWrites = append(*opts.ignoredWrites, relSlash)
+			continue
+		}
+
 		addTouched(relSlash)
 		if origSlash != "" {
 			addTouched(origSlash)
@@ -365,7 +374,7 @@ func VerifyWorktreeDiffScopeWithOptions(worktreeDir, permission string, allowedP
 			}
 		}
 		if len(violations) > 0 {
-			return violations, fmt.Errorf("%w: %s", receipt.ErrClaimFenceOutOfScope, strings.Join(violations, ", "))
+			return violations, fmt.Errorf("%w: %s", receipt.ErrClaimFenceOutOfScope, summarizePaths(violations))
 		}
 	}
 
@@ -375,7 +384,7 @@ func VerifyWorktreeDiffScopeWithOptions(worktreeDir, permission string, allowedP
 
 	if isDiffFirewallReadPermission(permission) {
 		return touched, fmt.Errorf("E_DIFF_FIREWALL_READ_ONLY_MUTATION: %d files modified under %s permission: %s",
-			len(touched), permission, strings.Join(touched, ", "))
+			len(touched), permission, summarizePaths(touched))
 	}
 
 	if len(allowedPaths) == 0 {
@@ -390,7 +399,7 @@ func VerifyWorktreeDiffScopeWithOptions(worktreeDir, permission string, allowedP
 	}
 	if len(violations) > 0 {
 		return violations, fmt.Errorf("E_DIFF_FIREWALL_OUT_OF_SCOPE: %d files modified outside write receipt scope (%v): %s",
-			len(violations), allowedPaths, strings.Join(violations, ", "))
+			len(violations), allowedPaths, summarizePaths(violations))
 	}
 	return nil, nil
 }
