@@ -19,6 +19,8 @@ import (
 
 func TestRunDiagnosticsHealthy(t *testing.T) {
 	dir := t.TempDir()
+	// Built-in providers only: the operator's own file must not decide this test.
+	t.Setenv("G8S_PROVIDERS_CONFIG", filepath.Join(dir, "no-providers.json"))
 	dbPath := filepath.Join(dir, "g8s.db")
 
 	doc := New()

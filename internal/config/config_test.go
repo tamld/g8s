@@ -757,3 +757,51 @@ func TestResolveProviderForModel(t *testing.T) {
 		t.Fatal("expected error when both provider name and model ID are empty")
 	}
 }
+
+// TestProvidersPathPrecedence pins #1075: every command resolves the same file.
+func TestProvidersPathPrecedence(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	fallback := filepath.Join(home, ".config", "g8s", "providers.json")
+	for _, tc := range []struct{ name, configVar, legacyVar, want, wantOverride string }{
+		{"both set", "a.json", "b.json", "a.json", "a.json"},
+		{"config only", "a.json", "", "a.json", "a.json"},
+		{"legacy only", "", "b.json", "b.json", "b.json"},
+		{"neither", "", "", fallback, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("G8S_PROVIDERS_CONFIG", tc.configVar)
+			t.Setenv("G8S_PROVIDERS", tc.legacyVar)
+			if got := ProvidersPath(); got != tc.want {
+				t.Errorf("ProvidersPath() = %q, want %q", got, tc.want)
+			}
+			if got := ProvidersPathOverride(); got != tc.wantOverride {
+				t.Errorf("ProvidersPathOverride() = %q, want %q", got, tc.wantOverride)
+			}
+		})
+	}
+}
+
+// TestProvidersEnvReadInOnePlace fails when a command reads the provider path
+// variables itself instead of calling ProvidersPath or ProvidersPathOverride.
+func TestProvidersEnvReadInOnePlace(t *testing.T) {
+	for _, dir := range []string{"../../cmd/g8s", "../doctor", "../../tools/f0"} {
+		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("no Go files in %s (err=%v)", dir, err)
+		}
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			src, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(src), `os.Getenv("G8S_PROVIDERS`) {
+				t.Errorf("%s reads G8S_PROVIDERS* directly; use config.ProvidersPath", file)
+			}
+		}
+	}
+}

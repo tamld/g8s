@@ -387,22 +387,39 @@ func Load(path string) (*File, error) {
 	return &f, nil
 }
 
-// LoadProvidersConfig loads the provider configuration from the environment
-// or standard config locations:
+// ProvidersPathOverride returns the operator's explicit providers file from the
+// environment, or "" when none is set. G8S_PROVIDERS_CONFIG wins over
+// G8S_PROVIDERS. Every command must resolve the file through this helper or
+// ProvidersPath: when submit and worker read different variables, a run
+// isolated with one of them silently used the operator's real config (#1075).
+func ProvidersPathOverride() string {
+	if path := os.Getenv("G8S_PROVIDERS_CONFIG"); path != "" {
+		return path
+	}
+	return os.Getenv("G8S_PROVIDERS")
+}
+
+// ProvidersPath resolves the provider configuration file:
 //  1. G8S_PROVIDERS_CONFIG
 //  2. G8S_PROVIDERS
 //  3. ~/.config/g8s/providers.json
+//
+// It returns "" only when no variable is set and there is no home directory.
+// The file may not exist.
+func ProvidersPath() string {
+	if path := ProvidersPathOverride(); path != "" {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".config", "g8s", "providers.json")
+}
+
+// LoadProvidersConfig loads the provider configuration from ProvidersPath.
 func LoadProvidersConfig() (*File, error) {
-	path := os.Getenv("G8S_PROVIDERS_CONFIG")
-	if path == "" {
-		path = os.Getenv("G8S_PROVIDERS")
-	}
-	if path == "" {
-		home, err := os.UserHomeDir()
-		if err == nil && home != "" {
-			path = filepath.Join(home, ".config", "g8s", "providers.json")
-		}
-	}
+	path := ProvidersPath()
 	if path == "" {
 		return nil, errors.New("no provider config path configured")
 	}

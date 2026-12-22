@@ -107,7 +107,7 @@ Layer 2 provides LLM-based placement suggestions using typed questions.
 
 Auto-routing resolves candidate models and providers from the same Single Source of Truth (SSoT) used by worker daemons (`main.go:1488-1546`):
 
-1. **`G8S_PROVIDERS`**: If set, loads provider definitions from this path.
+1. **`G8S_PROVIDERS_CONFIG`, then `G8S_PROVIDERS`**: If set, loads provider definitions from this path.
 2. **Canonical Config**: If `G8S_PROVIDERS` is unset, checks `~/.config/g8s/providers.json`.
 3. **Built-in Defaults**: If neither file exists, the router falls back to catalog defaults (`agy` with `gemini-4-hydrogen-high`, `claude` with `claude-haiku-4-5`, `ollama` with `llama3.1`, `9router` with `reasoning-high`, `opencode` with `9router/reasoning-high`).
 

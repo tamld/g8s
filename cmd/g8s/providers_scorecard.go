@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -387,13 +386,7 @@ func classifyProbeFailure(success bool, verifyPassed bool, errMsg string) string
 }
 
 func loadProvidersManifestFile() *config.File {
-	providersPath := os.Getenv("G8S_PROVIDERS")
-	if providersPath == "" {
-		home, _ := os.UserHomeDir()
-		if home != "" {
-			providersPath = filepath.Join(home, ".config", "g8s", "providers.json")
-		}
-	}
+	providersPath := config.ProvidersPath()
 	if providersPath != "" {
 		if _, statErr := os.Stat(providersPath); statErr == nil {
 			cfgFile, _ := config.Load(providersPath)

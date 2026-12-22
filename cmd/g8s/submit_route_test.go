@@ -321,6 +321,8 @@ func TestSubmitRoute_DeterminismGuard(t *testing.T) {
 		"TYPESAFE_API_KEYS=",
 		"TYPESAFE_API_KEY=",
 		"TYPESAFE_ENDPOINT=http://127.0.0.1:1", // dead port: network attempt would immediately fail/refuse
+		// Built-in providers only: the operator's own file must not decide this test.
+		"G8S_PROVIDERS_CONFIG=" + filepath.Join(tempDir, "no-providers.json"),
 	}
 
 	env, code, raw := runSubmitCLI(t, binPath, envVars,

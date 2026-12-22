@@ -663,7 +663,7 @@ func checkHarnessProfiles() DiagnosticResult {
 }
 
 func resolveProvidersPath() string {
-	if env := os.Getenv("G8S_PROVIDERS"); env != "" {
+	if env := config.ProvidersPathOverride(); env != "" {
 		return env
 	}
 	p := filepath.Join(pathutil.DefaultConfigDir(), "providers.json")
