@@ -58,7 +58,9 @@ func TestLLMCallStream(t *testing.T) {
 				t.Error(err)
 			}
 		case "stall":
-			w.(http.Flusher).Flush()
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Error(err)
+			}
 			<-r.Context().Done()
 		}
 	}))
