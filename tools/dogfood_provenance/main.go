@@ -14,9 +14,11 @@ import (
 const (
 	windowSize = 200
 	minWindow  = 20
-	// maxUnclassifiedPercent is the single enforcement threshold (ADR-0039).
-	maxUnclassifiedPercent = 30
+	// maxUnclassifiedPercent is the single enforcement threshold. It applies to
+	// landings after the ADR-0044 epoch; older ones are reported, not enforced.
+	maxUnclassifiedPercent = 10
 	conventionPath         = "docs/decisions/0039-dogfooding-honesty-ledger.md"
+	epochPath              = "docs/decisions/0044-honesty-ledger-enforcement-epoch.md"
 )
 
 func git(args ...string) (string, error) {
@@ -45,21 +47,13 @@ func collectFrom(ref string, baseline bool, git func(...string) (string, error))
 	rangeRef := ref
 	label := "Historical baseline (before convention; diagnostic only)"
 	if !baseline {
-		// First-parent history locates the main landing, not a PR-side commit.
-		anchor, err := git("log", ref, "--first-parent", "--diff-merges=first-parent", "--no-patch", "--diff-filter=A", "--format=%H", "--", conventionPath)
+		anchor, err := landingAnchor(ref, conventionPath, git)
 		if err != nil {
 			return nil, "", err
 		}
 		if anchor == "" {
-			// Valid only while the convention has not landed. A deleted ADR or
-			// shallow clone must not silently reset an established ledger.
-			if _, err := git("cat-file", "-e", ref+":"+conventionPath); err == nil {
-				return nil, "", fmt.Errorf("convention exists but its main-landing anchor is missing")
-			}
 			return nil, "Before convention: ADR-0039 has not landed on main", nil
 		}
-		anchors := strings.Fields(anchor)
-		anchor = anchors[len(anchors)-1] // Never reset the epoch on re-addition.
 		rangeRef = anchor + ".." + ref
 		label = "Main landings after convention anchor `" + anchor + "`"
 	}
@@ -73,7 +67,54 @@ func collectFrom(ref string, baseline bool, git func(...string) (string, error))
 	return dogfood.ParseCommitRecords(out), label, nil
 }
 
-func render(records []dogfood.CommitRecord, label string, baseline bool) (string, bool) {
+// landingAnchor returns the main landing that first added path, or "" while it
+// has not landed. First-parent history locates the landing, not a PR-side commit.
+func landingAnchor(ref, path string, git func(...string) (string, error)) (string, error) {
+	out, err := git("log", ref, "--first-parent", "--diff-merges=first-parent", "--no-patch", "--diff-filter=A", "--format=%H", "--", path)
+	if err != nil {
+		return "", err
+	}
+	anchors := strings.Fields(out)
+	if len(anchors) == 0 {
+		// A deleted ADR or shallow clone must not silently reset an established ledger.
+		if _, err := git("cat-file", "-e", ref+":"+path); err == nil {
+			return "", fmt.Errorf("%s exists but its main-landing anchor is missing", path)
+		}
+		return "", nil
+	}
+	return anchors[len(anchors)-1], nil // Never reset the epoch on re-addition.
+}
+
+// enforceEpoch applies the budget to landings after the enforcement epoch. The
+// denominator never drops below minWindow, so a young epoch is enforced from its
+// first landing: two unclassified landings are tolerated, a third fails.
+func enforceEpoch(ref string, git func(...string) (string, error)) (string, bool, error) {
+	anchor, err := landingAnchor(ref, epochPath, git)
+	if err != nil {
+		return "", false, err
+	}
+	if anchor == "" {
+		return "Enforcement epoch: ADR-0044 has not landed; no enforcement.\n", false, nil
+	}
+	out, err := git("log", fmt.Sprintf("-%d", windowSize), "--name-only", "--format=%x00%s%x01%B%x04", anchor+".."+ref)
+	if err != nil {
+		return "", false, err
+	}
+	var report []dogfood.Provenance
+	for _, rec := range dogfood.ParseCommitRecords(out) {
+		report = append(report, rec.Provenance)
+	}
+	_, _, u, n, _ := dogfood.Ratio(report)
+	failed := u*100 > maxUnclassifiedPercent*max(n, minWindow)
+	verdict := "PASS"
+	if failed {
+		verdict = "FAIL: unclassified landings exceed the budget"
+	}
+	return fmt.Sprintf("Enforcement epoch `%s`: %d of %d landings unclassified; budget %d%% of max(n, %d). %s.\n",
+		anchor, u, n, maxUnclassifiedPercent, minWindow, verdict), failed, nil
+}
+
+func render(records []dogfood.CommitRecord, label string, baseline bool) string {
 	var report []dogfood.Provenance
 	for _, rec := range records {
 		report = append(report, rec.Provenance)
@@ -87,19 +128,16 @@ func render(records []dogfood.CommitRecord, label string, baseline bool) (string
 		fmt.Fprintf(&b, "Receipt ratio: %.2f%% = receipts / (receipts + F0-direct).\n", ratio*100)
 	}
 	if n > 0 {
-		fmt.Fprintf(&b, "Honesty gap: %.2f%% unclassified; budget ≤%d%%.\n", float64(u)*100/float64(n), maxUnclassifiedPercent)
+		fmt.Fprintf(&b, "Honesty gap since the convention: %.2f%% unclassified (published, not enforced; see ADR-0044).\n", float64(u)*100/float64(n))
 	}
 	if n < minWindow {
-		fmt.Fprintf(&b, "Window too small (n<%d), ratio not yet meaningful; no enforcement.\n", minWindow)
+		fmt.Fprintf(&b, "Window too small (n<%d), ratio not yet meaningful.\n", minWindow)
 	}
-	failed := !baseline && n >= minWindow && u*100 > maxUnclassifiedPercent*n
 	if baseline {
 		b.WriteString("Historical baseline only; no enforcement and no retro-tagging.\n")
-	} else if failed {
-		b.WriteString("FAIL: unclassified honesty gap exceeds budget.\n")
 	}
 	b.WriteString("\nTarget: ≥70% receipt-backed for substantive Go/CI changes (aggregate ledger does not infer substantive scope or verify receipt authenticity).\n")
-	return b.String(), failed
+	return b.String()
 }
 
 // renderLaneSplitSections emits the #971 WP2 lane-split ledger, provenance
@@ -143,7 +181,15 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	text, failed := render(records, label, *baseline)
+	text := render(records, label, *baseline)
+	failed := false
+	if !*baseline {
+		var verdict string
+		if verdict, failed, err = enforceEpoch(*ref, git); err != nil {
+			return err
+		}
+		text += "\n" + verdict
+	}
 	text += renderLaneSplitSections(records)
 	metrics, metricsErr := renderMetricsSections(*ref, *baseline, git)
 	if metricsErr != nil {

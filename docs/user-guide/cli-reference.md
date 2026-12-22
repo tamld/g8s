@@ -10,7 +10,10 @@ The `g8s` binary is the self-describing, single entry point for task submission,
 | :--- | :--- | :--- |
 | `G8S_DB` | Path to SQLite control-plane database (receipts live in sibling receipts.db) | `~/.local/state/g8s/g8s.db` |
 | `AGY_BIN` | Explicit worker binary path (overrides PATH lookup) | Resolved from `PATH` |
+| `G8S_PROVIDERS_CONFIG` | Path to custom provider configuration JSON file; wins over `G8S_PROVIDERS` in every command | unset |
+| `G8S_POLICY` | Path to a supervisor policy file; see [policy.md](policy.md) | unset |
 | `G8S_PROVIDERS` | Path to custom provider configuration JSON file | `~/.config/g8s/providers.json` |
+| `G8S_IGNORED_WRITES` | `fail` makes git-ignored files written by a read-only attempt a contract violation. By default they are only reported as `ignored_paths_written` in the result, because the worktree is discarded | unset |
 
 ---
 
@@ -80,6 +83,9 @@ g8s submit \
 | `--permission` | `string` | `"read_only"` | Permission profile (`read_only`, `automation_read`, `workspace_write`, `supplied_text`). |
 | `--add-dir` | `string` | `[cwd]` | Allowed filesystem directory (repeatable). Validated against forbidden paths. |
 | `--receipt-id` | `string` | `""` | Write Receipt ID (mandatory when `--permission workspace_write`). |
+| `--policy` | `string` | `""` | Extra policy file, checked in addition to `G8S_POLICY` and the `policy_file` setting. See [policy.md](policy.md). |
+| `--author-model` | `string` | `""` | Model that produced the work this task reviews. |
+| `--author-family` | `string` | `""` | Vendor family that produced the work this task reviews. |
 | `--parent-task-id`| `string` | `""` | Parent task ID for subtask lineage tracking and tree queries. |
 | `--skip-permissions`| `bool` | `false` | Bypass permission checks (allowed only if permission profile permits). |
 | `--allow-worker-commit` | `bool` | `false` | Opt in to the ADR-0041 worker git-commit proxy (`allow_worker_commit` in task payload). Commit-only: `git fetch`/`git push` remain supervisor-owned. Requires `--permission workspace_write` (rejected for `read_only` and other profiles). |
@@ -566,6 +572,46 @@ Dual-blind convergence synthesis for multiple worker proposal files on the same 
 g8s converge ./proposal-a.md ./proposal-b.md --out ./converged.md
 ```
 
+Use `--records` to combine JSONL results from `swarm verify` without calling a provider or writing Markdown.
+
+```sh
+g8s converge --records a.jsonl b.jsonl --decide majority --json
+```
+
+Every verifier seen in any file is expected for every item. A missing vote counts as held. Repeated item and verifier pairs are a usage error. Use the same item IDs across runs only when the text and source match. Replay trusts the saved evidence checks because the records contain item IDs and quotes, without the full sources.
+
+### 22a. `g8s swarm verify`
+
+Check each item against its source for factual differences. Put one JSON object on each line of `items.jsonl`. Each object must have exactly three non-empty string fields and a unique ID. An empty file is invalid.
+
+```jsonl
+{"id":"A","text":"The gate opens on June 11.","source":"The gate opens on June 10."}
+{"id":"B","text":"Admission is free.","source":"Admission is free."}
+```
+
+```sh
+g8s swarm verify --items items.jsonl \
+  --verifier openai/model-a --verifier gateway/vendor/model-b \
+  --records results.jsonl --decide any-flag --json
+```
+
+Replace the verifier names with configured providers and models. At least one distinct `--verifier provider/model` is required. Only the first slash separates the provider from the model. Policy checks run for all verifiers before dispatch. Use `--author-model` and `--author-family` when required by policy.
+
+Each verifier gets one item and its source per call. Defaults are `--concurrency 4`, `--timeout 120s` per call and `--max-tokens 4096` per response. Set `--effort` to request a reasoning effort. A flag needs a claim with a verbatim quote. Whitespace runs count as one space when checking quotes. A failed call, malformed answer or unsupported quote counts as a held vote.
+
+Both commands support two decision rules.
+
+* `--decide any-flag` (default) flags the item if any valid vote flags it. Otherwise a held vote puts the item on hold. The item passes when all verifiers pass it.
+* `--decide majority` requires more than half of all expected verifiers to agree on pass or flagged. Otherwise the item stays on hold, including ties.
+
+Human output lists flagged and held items, then call, error, token and latency totals. `--json` returns decisions, totals and individual records in the response data. Exit codes are 0 when every item passes, 1 for flags, holds or runtime failures, and 2 for usage errors.
+
+`swarm verify --records PATH` saves one record per item and verifier in input order with file mode `0600`. For example,
+
+```jsonl
+{"item":"A","verifier":"openai/model-a","verdict":"flagged","claims":[{"claim":"The date is June 11.","evidence":"June 10"}],"error":"","latency_ms":300,"input_tokens":120,"output_tokens":35}
+```
+
 ---
 
 ### 23. `g8s sleep` / `g8s wake`
@@ -656,7 +702,83 @@ g8s reflex triage \
 
 ---
 
+### 24c. `g8s reflex verify`
+
+Checks the supplied output locally before asking Jev for a post-run (L3) risk estimate. An `accept` means the checks passed and Jev did not veto the result. It does not establish factual correctness.
+
+```sh
+g8s reflex verify --output '{"status":"ok","count":3}' \
+  --expect-contains '"status":"ok"' --expect-contains '"count":3'
+g8s reflex verify --output '{"count":3}' --expect-schema result.schema.json
+```
+
+Use `--output` or its alias `--summary`. The command rejects empty or whitespace-only output, unbalanced JSON delimiters in text starting with `{` or `[`, and unclosed backtick or tilde code fences. If any local check fails, the command returns without contacting Jev.
+
+| Flag | Effect |
+| :--- | :--- |
+| `--expect-contains <text>` | Require a literal, case-sensitive substring. Repeat to require every substring, including any spaces. |
+| `--expect-schema <file>` | Require one valid JSON value matching a local Draft 7 JSON Schema. Local fragment references work. External references are disabled. |
+| `--no-enrich` | Omit local context from the Jev request. The output itself is still sent if local checks pass and a key is available. |
+
+The default JSON envelope has kind `reflex_l3_verdict`. Read `data.action`, `data.reason`, and `data.is_fallback`. Use `--jsonl` for one line or `--json=false` for text.
+
+| Exit | Action | Meaning |
+| ---: | :--- | :--- |
+| 0 | `accept` | Local checks passed and the live risk estimate did not trigger rejection. |
+| 1 | `reject` | A local check failed or Jev's estimate triggered rejection. |
+| 2 | Usage error | Invalid flags or an unreadable or invalid schema. |
+| 3 | `not_assessed` | Local checks passed but Jev was unavailable. `is_fallback` is `true` and stderr repeats the reason, such as a missing `TYPESAFE_API_KEY` or a service error. |
+
+Only live verdicts report `data.jev_risk_score`, replacing `data.quality`. It ranges from **0** (lowest apparent risk) to **5** (highest). The value is 5 minus Jev's `output_quality` rating of how plausible and useful the excerpt looks. Jev separately estimates fabrication via `output_authenticity`. The policy rejects at risk 3.5 or higher with confidence at least 0.6. It uses the lower of the two answer confidences, defaulting to 0.7 if either is missing or zero.
+
+---
+
 ## Subcommands — Protocols & Security Introspection
+
+### `g8s coordinator mesh`
+
+Use the F0 coordinator to inspect the available operations and their JSON inputs.
+These commands work without a ledger and do not create one.
+
+```sh
+g8s coordinator mesh --help
+g8s coordinator mesh --op list
+g8s coordinator mesh --op describe --input '{"op":"claim"}'
+```
+
+`list` maps operation names to input schemas under `data`. `describe` returns
+one schema under `data`. Check `required` for mandatory fields and `properties`
+for types, limits and defaults. Unknown fields are rejected by name. Input
+must be a JSON object of at most 16,384 bytes, supplied inline, by file path
+or via `--input -` for stdin. Omitted input defaults to `{}`.
+
+Ledger operations need `--mesh-dir` or `G8S_MESH_DIR`. On a fresh ledger,
+register the node and read the current revision before claiming work.
+
+```sh
+g8s coordinator mesh --mesh-dir ./mesh --op register --input '{"node_id":"a","incarnation":"i1"}'
+g8s coordinator mesh --mesh-dir ./mesh --op snapshot
+g8s coordinator mesh --mesh-dir ./mesh --op claim --input '{"node_id":"a","incarnation":"i1","task_id":"t1","resource":"repo","paths":["src"],"context_revision":0,"lease_seconds":600}'
+g8s coordinator mesh --mesh-dir ./mesh --op renew --input '{"node_id":"a","incarnation":"i1","task_id":"t1","lease_seconds":900}'
+```
+
+**Revision.** Use the snapshot's `data.revision` for `context_revision` in
+`claim` and `accept`. The ledger starts at 0. Only the first successful
+`accept` for a task increments the global revision, by one. Identical
+accept retries, registrations, claims, renewals, releases and messages
+leave it unchanged. A stale revision error includes the current value.
+Read a fresh snapshot and review the accepted work. An older live claim
+cannot be renewed or accepted at the new revision. Release it and claim
+the revised work with a new `task_id`.
+
+**Lease.** For `claim` and `renew`, `lease_seconds` accepts 1 through 900.
+Omitting it or sending zero selects 60 seconds. Long work must renew before
+`data.claim.expires_at` (Unix seconds). Renewal keeps the later of the
+existing expiry and the current time plus the requested lease. Only the
+registered owner with the same incarnation and task ID can renew. Scope
+and revision stay fixed. Expired, released or accepted claims cannot be revived.
+
+---
 
 ### 25. `g8s providers`
 Lists detected AI agent CLI providers and their availability status.
@@ -776,6 +898,7 @@ g8s service install
 | Key | Description |
 | :--- | :--- |
 | `default_provider` | Default target provider for dispatch executions and queue submissions. |
+| `policy_file` | Supervisor policy file checked before every dispatch; see [policy.md](policy.md). |
 | `default_model` | Default target model identifier for dispatch executions. |
 | `default_role` | Default worker role profile for submitted tasks. |
 | `default_timeout` | Default maximum execution duration for tasks (e.g. `60s`, `5m`). |
@@ -870,6 +993,10 @@ g8s providers discover --provider 9router --json
 g8s providers eval-combos --provider 9router --timeout 30s --json
 g8s providers evaluate --provider 9router --audit-catalog --max-tokens 512 --json
 
+# Stream the HTTP response and return one JSON result
+g8s llm-call --provider openai --model gpt-4o-mini --prompt "Explain this error" \
+  --stream --idle-timeout 30s --timeout 3m --json
+
 # Bounded multi-turn verify-and-repair loop
 g8s llm-call \
   --provider 9router \
@@ -882,9 +1009,21 @@ g8s llm-call \
   --json
 ```
 
+| Flag | Default | Behavior |
+| :--- | :--- | :--- |
+| `--stream` | `false` | Request server-sent events (SSE). The CLI assembles the reply before printing text, emitting one JSON result, or applying files. |
+| `--idle-timeout` | `60s` | With `--stream`, limit the wait for the response and each gap between reads. Any response bytes reset this timer, including partial events. Use a positive duration. |
+| `--timeout` | `90s` | Limit the total time for each call, even while bytes continue to arrive. |
+
+Streaming is opt-in for all protocols. Some OpenAI-compatible servers send reasoning and answer text in separate deltas. The assembled stream can include both, while a JSON reply uses reasoning only as a fallback.
+
+An OpenAI SSE reply must reach `[DONE]` and an Anthropic SSE reply must reach `message_stop`. Early EOF, an error event, or a reply with no usable text fails the call with a non-zero exit. This empty-answer check also applies to ordinary JSON responses. A complete JSON response is accepted if a provider ignores the streaming request.
+
 ---
 
 ### 33a. `g8s blind-verify` — Double-Blind Counterexample & Falsification Review (`DELTA-34`, `g8s-blind-verifier`)
+**Breaking change.** `--provider` is required. Commands that relied on the previous default must now pass `--provider 9router` or another configured provider. Omitting it exits with code 2.
+
 Executes the g8s-blind-verifier protocol: strips worker self-report and model identity, presents ONLY SpecContract + Invariants + RawGitDiff + MechanicalTestOutput to a fresh verifier model, and returns structured PASS/FAIL with counterexamples.
 
 ```sh
@@ -911,7 +1050,8 @@ g8s blind-verify \
 | `--test-output` | `string` | `"PASS"` | Optional path to mechanical test output file (or `-` for stdin) |
 | `--model` | `string` | `"fast-agent"` | Verifier model identifier |
 | `--effort` | `string` | `"low"` | Reasoning effort level for verifier |
-| `--provider` | `string` | `"9router"` | Provider for verifier model |
+| `--provider` | `string` | required | Provider for verifier model |
+| `--author-model` | `string` | `""` | Model that produced the diff; a policy can require it. |
 | `--author-family` | `string` | `""` | Optional author model family slug (`google`, `nvidia`, `anthropic`, `openai`, etc.) to enforce disjoint `S3-A` verification |
 | `--max-tokens` | `int` | `4096` | Max output tokens for verifier response |
 | `--timeout` | `duration` | `"180s"` | Verification timeout |
@@ -1328,6 +1468,37 @@ Prints the root command list and short descriptions (same surface as `g8s --help
 g8s help
 g8s help submit
 ```
+
+---
+
+### 53. `g8s quota`
+Shows how much of each subscription window a provider CLI has used, and answers whether a job may start. It reads local files, public price lists and the provider's own usage command. It never reads a credential.
+
+```sh
+# Every provider
+g8s quota
+
+# May a job that costs about 10 points of the 5-hour window start below a ceiling of 95%?
+g8s quota --gate codex:5h:95 --need 10
+```
+
+| Provider | Source | Trust |
+| :--- | :--- | :--- |
+| `codex` | Newest `rate_limits` event in the session files. `codex exec --ephemeral` writes none. | `exact` |
+| `agy` | `agy usage` | `exact` |
+| `opencode` | Local message ledger multiplied by the public Go price list. The 5-hour window is trailing. | `estimate` |
+| `commandcode` | No headless source. | `none` |
+
+| Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--provider` | `string` | all | Comma-separated providers to read. |
+| `--gate` | `string` | `""` | `<provider>:<window>:<max_pct>`; window is `5h`, `weekly` or `monthly`. |
+| `--need` | `float` | `0` | Expected cost of the job in points of that window. The gate is open only if used + need fits below the ceiling. |
+| `--max-age` | `duration` | `15m` | Oldest provider sample a gate accepts. |
+
+Exit codes: `0` go or snapshot printed, `1` stop, `2` usage error. A missing source, an unknown window and a sample older than `--max-age` are all a stop.
+
+Environment: `OPENCODE_GO_PLAN` (default `go`), and `OPENCODE_GO_RENEW_DAY`, the day of the month the plan renews. Without the renewal day there is no `monthly` window for opencode.
 
 ---
 

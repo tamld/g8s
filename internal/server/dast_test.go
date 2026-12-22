@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -38,9 +39,7 @@ func TestHTTPDaemon_DAST_FSAdversarialSuite(t *testing.T) {
 	}
 
 	symlinkFile := filepath.Join(scopeDir, "symlink.txt")
-	if err := os.Symlink(outsideFile, symlinkFile); err != nil {
-		t.Fatalf("create symlink: %v", err)
-	}
+	symlinkErr := os.Symlink(outsideFile, symlinkFile)
 
 	rcDbPath := filepath.Join(tmpDir, "receipts.db")
 	mgr, err := receipt.NewReceiptManager(rcDbPath, nil)
@@ -178,6 +177,12 @@ func TestHTTPDaemon_DAST_FSAdversarialSuite(t *testing.T) {
 	})
 
 	t.Run("symlink_escape_blocked", func(t *testing.T) {
+		if runtime.GOOS == "windows" && symlinkErr != nil {
+			t.Skipf("this Windows account cannot create symlinks: %v", symlinkErr)
+		}
+		if symlinkErr != nil {
+			t.Fatalf("create symlink: %v", symlinkErr)
+		}
 		// 1. Direct symlink file access via /api/v1/fs/read
 		readReq, _ := json.Marshal(map[string]any{
 			"path":       symlinkFile,

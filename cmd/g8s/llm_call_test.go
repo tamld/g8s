@@ -30,6 +30,98 @@ func isolatedEnv(extra ...string) []string {
 	return append(env, extra...)
 }
 
+func TestLLMCallStream(t *testing.T) {
+	bin := buildG8sBinary(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("OPENAI_API_KEY", "test-key")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			return
+		}
+		var body struct {
+			Stream bool   `json:"stream"`
+			Model  string `json:"model"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !body.Stream {
+			t.Errorf("expected streaming request, got %+v, %v", body, err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		if _, err := fmt.Fprintln(w, `data: {"choices":[{"delta":{"content":"answer"}}]}`); err != nil {
+			t.Error(err)
+		}
+		switch body.Model {
+		case "complete":
+			if _, err := fmt.Fprintln(w, "data: [DONE]"); err != nil {
+				t.Error(err)
+			}
+		case "stall":
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Error(err)
+			}
+			<-r.Context().Done()
+		}
+	}))
+	defer srv.Close()
+	for _, tc := range []struct{ model, wantErr string }{
+		{"complete", ""}, {"cut", "[DONE]"}, {"stall", "idle timeout"},
+	} {
+		cmd := exec.Command(bin, "llm-call", "--provider", "openai", "--base-url", srv.URL,
+			"--model", tc.model, "--prompt", "hello", "--stream", "--idle-timeout", "300ms", "--timeout", "3s", "--json")
+		cmd.Env = isolatedEnv("G8S_STATE_DIR="+home, "G8S_PROVIDERS="+filepath.Join(home, "providers.json"))
+		out, err := cmd.CombinedOutput()
+		if tc.wantErr != "" {
+			if err == nil || !strings.Contains(string(out), tc.wantErr) || strings.Contains(string(out), "answer") {
+				t.Errorf("%s: want failure with %q, got %v, %s", tc.model, tc.wantErr, err, out)
+			}
+			continue
+		}
+		var result struct {
+			Data struct{ Response string }
+		}
+		if err != nil || json.Unmarshal(out, &result) != nil || result.Data.Response != "answer" {
+			t.Fatalf("expected one complete JSON answer, got %v, %s", err, out)
+		}
+	}
+}
+
+func TestLLMCallIssuerPolicy(t *testing.T) {
+	bin := buildG8sBinary(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("OPENAI_API_KEY", "test-key-never-log")
+	proxy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("request reached HTTP proxy")
+	}))
+	defer proxy.Close()
+	t.Setenv("HTTP_PROXY", proxy.URL)
+	t.Setenv("NO_PROXY", "")
+	path := filepath.Join(home, "providers.json")
+	for _, tc := range []struct{ model, pattern, code string }{
+		{"m", "CA", "E_TLS_ISSUER_REFUSED"},
+		{"m", " ", "E_INVALID"},
+		{"other", "CA", "E_USAGE"},
+	} {
+		cfg := fmt.Sprintf(`{"providers":[{"name":"openai","class":"api_call","slots":1,"models":[{"id":"m"}],"base_url":"https://example.invalid","auth_env":"OPENAI_API_KEY","tls_issuer_allow":[%q]}]}`, tc.pattern)
+		if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(bin, "llm-call", "--provider", "openai", "--model", tc.model,
+			"--base-url", "http://example.invalid", "--prompt", "hello", "--json")
+		cmd.Env = isolatedEnv("G8S_STATE_DIR="+home, "G8S_PROVIDERS="+path)
+		out, err := cmd.CombinedOutput()
+		var result struct {
+			Error struct{ Code string }
+		}
+		if err == nil || json.Unmarshal(out, &result) != nil || result.Error.Code != tc.code || strings.Contains(string(out), "test-key-never-log") {
+			t.Fatalf("want %s, got %v, %s", tc.code, err, out)
+		}
+	}
+}
+
 func TestLLMCallDirect(t *testing.T) {
 	binPath := buildG8sBinary(t)
 

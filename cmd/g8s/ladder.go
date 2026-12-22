@@ -844,6 +844,7 @@ func executeLadderAdvance(ctx context.Context, args []string, stdout, stderr io.
 	newTask, err := store.SubmitTask(ctx, newReq)
 	if err != nil {
 		env := cli.NewErrorEnvelope("ladder", "advance", *traceID, cli.CodeDenied, err.Error(), "Control plane refused submission", "")
+		markRefusal(&env, err)
 		if stderr != nil {
 			_ = cli.WriteResponse(stderr, env, *jsonl)
 		}

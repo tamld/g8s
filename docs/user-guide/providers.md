@@ -23,7 +23,7 @@ Under **DELTA-10**, `providers.json` serves as the Single Source of Truth (SSoT)
 
 The provider registry file is evaluated with the following precedence:
 
-1. **Environment Variable Override**: `G8S_PROVIDERS` (points to an explicit file path).
+1. **Environment Variable Override**: `G8S_PROVIDERS_CONFIG`, then `G8S_PROVIDERS` (points to an explicit file path).
 2. **Default Location**: `~/.config/g8s/providers.json` (canonical operator configuration).
 
 The configuration file is read at startup by:
@@ -55,10 +55,55 @@ Each element in the `providers` array is a `ProviderEntry` conforming to the two
 | `class` | `string` | All | Provider class taxonomy. Must be `"platform_dispatch"` or `"api_call"`. | Rejects any value other than `"platform_dispatch"` or `"api_call"`. |
 | `name` | `string` | `platform_dispatch` | Unique provider identifier (e.g., `"agy"`, `"codex"`, `"opencode"`). Used for task routing, worker claim affinity, and result envelopes. | Required (non-empty) for `platform_dispatch`. Optional identifier for `api_call`. |
 | `base_url` | `string` | `api_call` | Base HTTP/REST API endpoint URL for remote model proxy calls. | Required (non-empty) for `api_call`. Ignored for `platform_dispatch`. |
+| `tls_issuer_allow` | `string[]` | Optional for `api_call` | If non-empty, at least one issuer substring must match. | Each string must contain non-whitespace text. |
+| `tls_issuer_deny` | `string[]` | Optional for `api_call` | Refuse any matching issuer, even when allowed. | Each string must contain non-whitespace text. |
 | `auth_env` | `string` | Optional | Name of the environment variable containing authentication credentials (e.g. `OPENAI_API_KEY`). | Emptiness is not rejected during validation; entries with missing env vars degrade to `UNAVAILABLE` during health probes without issuing HTTP requests. |
 | `models` | `array` | All | List of model descriptors supported by this provider. | Must contain at least one model (`len(models) >= 1`). Each item requires an `id` string; `context_window` (integer) is optional. |
 | `slots` | `int` | `api_call` | Maximum concurrent execution capacity for proxy calls. | Must be `>= 1` for `api_call`. Ignored for `platform_dispatch`. |
-| `args` | `array` | Optional | CLI invocation template for `platform_dispatch` binaries that do not conform to native `g8s` flags. | Array of string tokens. Placeholders `{prompt}`, `{model}`, and `{timeout}` are substituted verbatim into the execution argv. Templates never originate from task payloads. |
+| `effort_style` | `string` | Optional | Default style for a `platform_dispatch` provider. A model can override it. | Same values as the model field below. |
+| `args` | `array` | Optional | CLI invocation template for `platform_dispatch` binaries. | Each string is one argv element. Supports `{prompt}`, `{model}`, `{timeout}` and `{effort}`. |
+| `worker_context` | `object` | Optional | Replaces the repository's agent instruction files with a short charter for `read_only` and `supplied_text` attempts: `{"charter": "worker-charter.md", "strip": ["AGENTS.md"]}`. | `charter` is resolved from the directory of the providers file. `strip` accepts top-level names only and defaults to `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude`. The attempt runs in a throwaway worktree, so it sees committed files only. A missing charter fails with `E_WORKER_CONTEXT_CHARTER_MISSING`. |
+| `enforcement` | `string` | Optional | Who enforces `read_only` for a `platform_dispatch` CLI: `external-cli` (default, nobody) or `in-process` (the CLI does). | A `read_only` task for a custom `external-cli` provider is refused with `E_READ_ONLY_UNENFORCEABLE`. codex, cursor, opencode, commandcode and qwen run in a throwaway worktree instead. |
+
+### Passing effort through a custom CLI template
+
+The worker expands each argument directly, without a shell. For example, this Codex template keeps the quotes around the reasoning level inside one argument on Windows, Linux and macOS.
+
+```json
+{
+  "class": "platform_dispatch",
+  "name": "codex",
+  "models": [{"id": "gpt-5.4"}],
+  "args": ["codex", "exec", "-c", "model_reasoning_effort=\"{effort}\"", "--model", "{model}", "{prompt}"]
+}
+```
+
+Use `["--effort", "{effort}"]` for a CLI that takes a separate flag and value. If the worker has no level to pass, it drops each argument containing `{effort}` together with the flag directly before it (`-c`, or any flag whose whole value is `{effort}`). `{model}#{effort}` becomes `{model}`. This also applies to models with style `baked-name` or `none`.
+
+Leaving `{effort}` out of a custom template keeps its effort settings unchanged. Omit `args` to use the [built-in CLI mappings](effort.md#how-workers-pass-effort-to-clis).
+
+### TLS issuer checks for HTTP providers
+
+To restrict the certificate issuers accepted by an `api_call` provider, add either or both lists to its entry.
+
+```json
+{
+  "class": "api_call",
+  "name": "example",
+  "base_url": "https://api.example.org/v1",
+  "auth_env": "EXAMPLE_API_KEY",
+  "models": [{"id": "example-model"}],
+  "slots": 1,
+  "tls_issuer_allow": ["Example Trust"],
+  "tls_issuer_deny": ["Inspection CA"]
+}
+```
+
+The client checks the issuer organization and common name on the server's leaf certificate using case-insensitive substring matching. In this example, an issuer named `Example Trust Inspection CA` is refused. Normal certificate chain and hostname verification still apply.
+
+The check runs during the TLS handshake before the client sends credentials. Each provider keeps its own pool of verified connections. Redirects, probes, discovery, and endpoint overrides follow the same rules. With either list non-empty, plain HTTP is refused except on `localhost` and loopback IP addresses. A policy refusal reports `E_TLS_ISSUER_REFUSED` with the issuer or the reason no issuer was available.
+
+For streaming and idle limits, see the [CLI reference](cli-reference.md).
 
 ### Model Descriptor Fields (DELTA-48)
 
@@ -367,7 +412,7 @@ When a worker claims a task, it resolves the executable command line from `provi
 ### 2. Provider-Targeted Tasks (Provider `P` Specified)
 - If the task payload specifies provider `P`:
   1. The worker looks up the `platform_dispatch` entry in `providers.json` where `name == P`.
-  2. If found, the worker instantiates the provider's `args` template by replacing `{prompt}`, `{model}`, and `{timeout}` with the task's parameters.
+  2. The worker expands the provider's `args` template, including optional `{effort}` arguments, or uses the built-in invocation when `args` is absent.
   3. **No Silent Fallback**: If provider `P` is not found among `platform_dispatch` entries, the attempt **fails immediately** with an error listing the available `platform_dispatch` providers from `providers.json`. Under no circumstances will `g8s` fall back to `agy` or another default when a provider was explicitly requested.
   4. **Queue Path Restriction**: If provider `P` matches an `api_call` entry, the attempt fails with a distinct error stating that `api_call` providers are not executable on the worker queue path (they execute via `g8s llm-call` synchronous CLI and the `api_call` bridge, while `platform_dispatch` runs external CLI workers).
 

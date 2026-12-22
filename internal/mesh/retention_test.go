@@ -237,7 +237,7 @@ func TestMeshRetentionPruneTombstonesAndClaims(t *testing.T) {
 	claim("exp_recent_task", "res_recent", 1, now.Add(-100*time.Hour), 60)
 
 	// Live lease (unexpired): must always survive.
-	claim("live_task", "res_live", 1, now.Add(-5*time.Second), 300)
+	claim("live_task", "res_live", 1, now.Add(-5*time.Second), maxLeaseSeconds)
 
 	s.now = func() time.Time { return now }
 	if retentionClaimCount(t, s) != 5 {

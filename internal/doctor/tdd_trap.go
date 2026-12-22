@@ -235,6 +235,10 @@ func extractReceiverTypeName(expr ast.Expr) string {
 
 func inspectTestFile(fset *token.FileSet, testPath string, file *ast.File, pDef *pkgDef) []TDDPitfall {
 	var pitfalls []TDDPitfall
+	// An external test package names the types under test as pkg.Type.
+	typeNameOf := func(expr ast.Expr) string {
+		return strings.TrimPrefix(extractTypeNameFromExpr(expr), pDef.Name+".")
+	}
 
 	// Phase 1: Collect any structs/types declared within the test file itself (e.g. stubs/fakes/mocks)
 	testLocalTypes := make(map[string]*typeDef)
@@ -298,7 +302,7 @@ func inspectTestFile(fset *token.FileSet, testPath string, file *ast.File, pDef 
 		// Register parameters
 		if fn.Type != nil && fn.Type.Params != nil {
 			for _, p := range fn.Type.Params.List {
-				pType := extractTypeNameFromExpr(p.Type)
+				pType := typeNameOf(p.Type)
 				for _, pName := range p.Names {
 					if pType != "" {
 						scopedTypes[pName.Name] = pType
@@ -322,7 +326,7 @@ func inspectTestFile(fset *token.FileSet, testPath string, file *ast.File, pDef 
 						continue
 					}
 					rhs := node.Rhs[i]
-					typeName := extractTypeNameFromExpr(rhs)
+					typeName := typeNameOf(rhs)
 					if typeName != "" {
 						scopedTypes[ident.Name] = typeName
 					}
@@ -330,7 +334,7 @@ func inspectTestFile(fset *token.FileSet, testPath string, file *ast.File, pDef 
 
 			case *ast.CompositeLit:
 				// Struct literal: User{loyalty_points: 10}
-				typeName := extractTypeNameFromExpr(node.Type)
+				typeName := typeNameOf(node.Type)
 				if typeName != "" {
 					if _, isTestLocal := testLocalTypes[typeName]; !isTestLocal {
 						if tDef, exists := pDef.Types[typeName]; exists && tDef.IsStruct {
@@ -450,6 +454,10 @@ func extractTypeNameFromExpr(expr ast.Expr) string {
 	case *ast.CompositeLit:
 		return extractTypeNameFromExpr(t.Type)
 	case *ast.SelectorExpr:
+		// Keep the package: tls.Config is not the package's own Config.
+		if pkg, ok := t.X.(*ast.Ident); ok {
+			return pkg.Name + "." + t.Sel.Name
+		}
 		return t.Sel.Name
 	}
 	return ""

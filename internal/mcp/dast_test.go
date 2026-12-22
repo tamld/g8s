@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -33,9 +34,7 @@ func TestMCPServer_DAST_AdversarialSuite(t *testing.T) {
 	}
 
 	symlinkFile := filepath.Join(scopeDir, "symlink.txt")
-	if err := os.Symlink(outsideFile, symlinkFile); err != nil {
-		t.Fatalf("create symlink: %v", err)
-	}
+	symlinkErr := os.Symlink(outsideFile, symlinkFile)
 
 	rcDBPath := filepath.Join(tmpDir, "receipts.db")
 	mgr, err := receipt.NewReceiptManager(rcDBPath, nil)
@@ -104,6 +103,12 @@ func TestMCPServer_DAST_AdversarialSuite(t *testing.T) {
 	})
 
 	t.Run("symlink_escape_blocked_on_read_and_edit", func(t *testing.T) {
+		if runtime.GOOS == "windows" && symlinkErr != nil {
+			t.Skipf("this Windows account cannot create symlinks: %v", symlinkErr)
+		}
+		if symlinkErr != nil {
+			t.Fatalf("create symlink: %v", symlinkErr)
+		}
 		_, rpcReadErr := callTool(t, srv, "g8s_read", map[string]any{
 			"path":       symlinkFile,
 			"scope_root": scopeDir,

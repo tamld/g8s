@@ -18,14 +18,19 @@ The pure-Go core lives in internal/mesh. Its public seam is Open(dir string) (*S
 
 ## Operations
 
-All requests and results are JSON objects. Unknown operations and malformed/unknown fields fail. Actor-bound operations carry node_id and incarnation; they must match the current registered node. Registration of a fresh incarnation invalidates old-incarnation requests without automatically transferring its tasks.
+All requests and results are JSON objects. Unknown operations report valid names. Validation errors identify the failing or unknown field. Actor-bound operations carry node_id and incarnation and must match the current registered node. Registration of a fresh incarnation invalidates old-incarnation requests without automatically transferring its tasks.
 
+CLI discovery needs no directory. The CLI help, dispatch and input validation use the same operation registry. MCP retains its explicit mesh_dir argument. Only a new successful accept increments the global revision, starting at zero. Identical retries leave it unchanged. Stale revision errors report the current value and direct callers to `--op snapshot` for `data.revision`.
+
+- list: empty object. Returns the input JSON schemas keyed by operation name.
+- describe: op (operation name). Returns its input JSON schema.
 - register: node_id, incarnation, capabilities (optional JSON object), transport (optional policy object; see A2–A4), surface_state (optional declaration; see A5). Idempotent for the same identity and explicit policy. Stores observation time.
 - quota-publish: node_id, incarnation, observation with source, observed_at (RFC3339), windows array. Each window has name, window_minutes, used_percent and/or remaining_percent (nullable), resets_at (nullable RFC3339), status observed|unknown. Percentages are finite 0..100 and complementary when both given. Unknown contains no numeric assertion. No tokens or credentials accepted. Records are node-owned, with provenance; never inferred from quality scores.
 - send: node_id, incarnation, message_id, to_node, to_incarnation, kind, payload (JSON object). Recipient must currently match. Same id plus identical semantic content is idempotent; same id plus different content fails ID_CONFLICT. Payload capped at 16 KiB; pending inbox capacity is bounded. No input command is executed.
 - inbox: node_id, incarnation, limit (1..50). Returns pending surfaced recipient-bound messages in stable sequence order (A5); drives idle probes (A4). Reading does not acknowledge.
 - ack: node_id, incarnation, message_id (legacy per-message) or seq (A1 cumulative watermark; optional message_id must match its anchor). Only its recipient can ACK; repeat ACK is idempotent. ACK is not work acceptance.
-- claim: node_id, incarnation, task_id, resource, paths (nonempty normalized relative literal file/directory paths, no wildcards/traversal), context_revision, lease_seconds (1..300). Uses one immediate SQLite transaction to check current context revision and overlapping unexpired claims on the same resource. Same owner/task/content may retry idempotently; conflicting scope/owner fails. All peers follow identical rules.
+- claim: node_id, incarnation, task_id, resource, paths (nonempty normalized relative literal file/directory paths, no wildcards/traversal), context_revision, optional lease_seconds (1..900). Uses one immediate SQLite transaction to check current context revision and overlapping unexpired claims on the same resource. Same owner/task/content may retry idempotently. Conflicting scope or owner fails. All peers follow identical rules.
+- renew: node_id, incarnation, task_id, optional lease_seconds (1..900). Atomically checks current owner, incarnation, active state, unexpired lease and current revision. Sets expiry to the greater of its existing value and now plus the requested lease. Cannot create a claim or change scope. Long work must renew before expiry.
 - release: node_id, incarnation, task_id. Only the unexpired current owner may release its claim; no forced reassignment.
 - accept: node_id, incarnation, task_id, context_revision, artifact_ref, artifact_sha256. Atomic in-store acceptance checks current claim owner/incarnation, unexpired lease and current ledger revision, binds artifact digest, increments revision once. Repeated identical acceptance is idempotent; a changed artifact or stale owner/revision fails. This is ledger acceptance only, not permission to mutate a Git ref.
 - snapshot: returns current revision, registered nodes (including A4 stale and A5 surface state), message delivery states (A5), their quota observations and task/artifact records. No raw credentials or host topology.
@@ -42,18 +47,18 @@ These are implementation bounds for the current ledger, not changes to the norma
 
 | Surface | Current bound |
 | --- | --- |
-| IDs validated by `validID` | 1..128 ASCII bytes from `[A-Za-z0-9_.-]` (node/incarnation and message IDs); claim/accept identifiers retain their operation-specific validation. |
+| Node, incarnation and message IDs | 1..128 ASCII bytes from `[A-Za-z0-9_.-]`. Task and resource identifiers must be nonempty. |
 | Registered nodes | 64; retrying or replacing an existing node does not allocate another slot. |
 | Quota observation | 1..16 windows. |
 | Request and payload size | Core `Execute` input and CLI input each cap the entire JSON request at 16,384 bytes. The send handler independently caps the payload object at 16,384 bytes; the public request envelope consumes part of the available input budget. |
 | Message capacity | 10,000 stored message rows total, including ACKed rows until pruning; 1,000 pending messages per recipient node/incarnation. Dedup tombstones do not consume either capacity. |
 | List results | Inbox and wait return at most 50 messages; snapshot returns the first 1,000 claims ordered by task ID. Node/quota lists are bounded by the 64-node registry. Snapshot does not delete omitted claims. |
-| Claim lease | Omitted or zero `lease_seconds` defaults to 60 seconds; explicit nonzero values must be 1..300 seconds. |
+| Claim and renewal lease | Omitted or zero `lease_seconds` defaults to 60 seconds. Explicit nonzero values must be 1..900 seconds. Claim-bound worker heartbeats renew for 300 seconds and never shorten a longer lease. |
 | Accepted artifact | Nonempty `artifact_ref` of at most 2,048 bytes; `artifact_sha256` exactly 64 ASCII hexadecimal characters (upper or lower case). |
 | Wait | `timeout_ms` 0..60,000; pending messages are checked immediately, then polled every 100 ms until a message, timeout, or cancellation. |
 | Filesystem modes | Newly created ledger directory 0700; database 0600. Mode assertions are skipped on Windows, where ACL semantics differ. Existing directories are not chmod-normalized by `Open`. |
 
-Boundary and durability evidence: `TestMeshPayloadAndInputSizeLimits`, `TestMeshPendingInboxCapacity`, `TestMeshTotalMessageCapacity`, `TestMeshSnapshotClaimListBound`, `TestMeshPrivateDirectoryAndDatabaseModes`, and `TestMeshInboxDurableReopen`. CLI admission and transport evidence: `TestCoordinatorMeshCLIF0Gate`, `TestCoordinatorMeshCLIMeshDirFailClosed`, and `TestCoordinatorMeshCLIAndMCPAllOperationsParity` (the original ten operations plus AM2 `prune`). Reopen checks preserve quota ownership, provenance, timestamps, observed percentages and unknown/null values alongside the inbox.
+Boundary and durability evidence: `TestMeshPayloadAndInputSizeLimits`, `TestMeshPendingInboxCapacity`, `TestMeshTotalMessageCapacity`, `TestMeshSnapshotClaimListBound`, `TestMeshPrivateDirectoryAndDatabaseModes`, and `TestMeshInboxDurableReopen`. CLI admission and transport evidence: `TestCoordinatorMeshCLIF0Gate`, `TestCoordinatorMeshCLIMeshDirFailClosed`, and `TestCoordinatorMeshCLIAndMCPAllOperationsParity` (including `list`, `describe` and `renew`). Reopen checks preserve quota ownership, provenance, timestamps, observed percentages and unknown/null values alongside the inbox.
 
 ## Verification scenarios
 
@@ -62,9 +67,9 @@ Boundary and durability evidence: `TestMeshPayloadAndInputSizeLimits`, `TestMesh
 - Three real sessions each detect their own quota and publish it, read the same revision/snapshot, claim disjoint contributions to one problem, send/ACK results and record accepted artifact references. Zero steady-state GUI actions and zero human message relays.
 
 #### Scenario: Peer coordinator ledger operations, claims, inbox durability, and CLI/MCP parity
-<!-- tests: TestMeshOverlappingClaimsSingleWinner, TestMeshDisjointClaims, TestMeshAcceptRevisionAndIdempotence, TestMeshLeaseExpiry, TestMeshClaimRejectsTraversalAndChangedReplay, TestMeshAllPeersSameRights, TestMeshMessageRoundTripAndDedup, TestMeshQuotaOwnershipAndValidation, TestMeshInboxDurableReopen, TestMeshStaleIncarnation, TestMeshWaitCancellation, TestMeshRetentionPrune, TestMeshRetentionPruneDefaultOlderThan, TestMeshRetentionPruneTombstoneDedup, TestMeshRetentionPruneTombstoneDurability, TestMeshMessageCreatedAtUTCFormat, TestCoordinatorMeshNativeRegistrationAndParity, TestCoordinatorMeshMCPEnumMatchesMeshHandlers, TestCoordinatorMeshRejectsWorkerAndUnknownArgs -->
+<!-- tests: TestMeshOperationCatalog, TestMeshExplicitRenew, TestMeshStaleRevisionHint, TestMeshFieldErrors, TestCoordinatorMeshCLIDiscovery, TestMeshOverlappingClaimsSingleWinner, TestMeshDisjointClaims, TestMeshAcceptRevisionAndIdempotence, TestMeshLeaseExpiry, TestMeshClaimRejectsTraversalAndChangedReplay, TestMeshAllPeersSameRights, TestMeshMessageRoundTripAndDedup, TestMeshQuotaOwnershipAndValidation, TestMeshInboxDurableReopen, TestMeshStaleIncarnation, TestMeshWaitCancellation, TestMeshRetentionPrune, TestMeshRetentionPruneDefaultOlderThan, TestMeshRetentionPruneTombstoneDedup, TestMeshRetentionPruneTombstoneDurability, TestMeshMessageCreatedAtUTCFormat, TestCoordinatorMeshNativeRegistrationAndParity, TestCoordinatorMeshMCPEnumMatchesMeshHandlers, TestCoordinatorMeshRejectsWorkerAndUnknownArgs -->
 - **GIVEN** an explicit SQLite WAL peer coordinator ledger directory
-- **WHEN** equal-peer coordinators execute `register`, `quota-publish`, `send`, `inbox`, `ack`, `claim`, `release`, `accept`, `snapshot`, `wait`, and `prune` across CLI and MCP surfaces
+- **WHEN** equal-peer coordinators execute `list`, `describe`, `register`, `quota-publish`, `send`, `inbox`, `ack`, `claim`, `renew`, `release`, `accept`, `snapshot`, `wait`, and `prune` across CLI and MCP surfaces
 - **THEN** all invariants for single-winner overlapping claims, disjoint claims, revisioned artifact acceptance, message deduplication, recipient-only ACK, quota ownership, durable reopen, and worker-tier rejection hold
 
 Unit tests cannot certify platform quota availability, native wakeup, model quality, Git fencing or reduction in consumed account quota. Those require separate current evidence.

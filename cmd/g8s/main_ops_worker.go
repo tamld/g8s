@@ -607,21 +607,17 @@ func runWorker(args []string) {
 	modelTemplates := map[string][]string{}
 	providerTemplates := map[string][]string{}
 	var platformDispatchNames []string
+	var providerEntries []config.ProviderEntry
 	apiCallNames := map[string]bool{}
 
-	providersPath := os.Getenv("G8S_PROVIDERS")
-	if providersPath == "" {
-		home, _ := os.UserHomeDir()
-		if home != "" {
-			providersPath = filepath.Join(home, ".config", "g8s", "providers.json")
-		}
-	}
+	providersPath := config.ProvidersPath()
 	if providersPath != "" {
 		if _, statErr := os.Stat(providersPath); statErr == nil {
 			cfgFile, loadErr := config.Load(providersPath)
 			if loadErr != nil {
 				exitRuntime("worker", "", *traceID, cli.CodeRuntime, loadErr, "", *jsonl)
 			}
+			providerEntries = cfgFile.Providers
 			for _, entry := range cfgFile.Providers {
 				switch entry.Class {
 				case "platform_dispatch":
@@ -695,6 +691,8 @@ func runWorker(args []string) {
 	// attempts would otherwise clobber each other in the shared tree).
 	// Non-git cwd / pool failure → legacy shared-checkout behavior.
 	opts := []worker.Option{
+		// The supervisor reads per-provider settings such as enforcement here.
+		worker.WithProviderRegistry(providerEntries),
 		worker.WithProviderCommandResolver(worker.NewProviderCommandResolver(worker.ProviderResolverOptions{
 			ProviderTemplates:     providerTemplates,
 			ModelTemplates:        modelTemplates,

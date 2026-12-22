@@ -99,17 +99,18 @@ func parseCimJSON(data []byte) ([]ProcessInfo, error) {
 	}
 
 	var rawList []cimProcess
-	if data[0] == '[' {
+	switch data[0] {
+	case '[':
 		if err := json.Unmarshal(data, &rawList); err != nil {
 			return nil, err
 		}
-	} else if data[0] == '{' {
+	case '{':
 		var single cimProcess
 		if err := json.Unmarshal(data, &single); err != nil {
 			return nil, err
 		}
 		rawList = append(rawList, single)
-	} else {
+	default:
 		return nil, fmt.Errorf("unexpected JSON format from CIM")
 	}
 

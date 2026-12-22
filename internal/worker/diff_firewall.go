@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,18 +28,18 @@ func DefaultCLIProviderTemplates() map[string][]string {
 func DefaultCLIProviderTemplatesForPermission(permission string) map[string][]string {
 	if isDiffFirewallReadPermission(permission) {
 		return map[string][]string{
-			"opencode":    {"opencode", "run", "--model", "{model}", "{prompt}"},
-			"commandcode": {"commandcode", "--no-session", "--skip-onboarding", "--no-auto-update", "--model", "{model}", "-p", "{prompt}"},
+			"opencode":    {"opencode", "run", "--model", "{model}#{effort}", "{prompt}"},
+			"commandcode": {"commandcode", "--no-session", "--skip-onboarding", "--no-auto-update", "--model", "{model}", "--effort", "{effort}", "-p", "{prompt}"},
 			"qwen":        {"qwen", "--approval-mode", "plan", "--model", "{model}", "-p", "{prompt}"},
-			"codex":       {"codex", "exec", "--sandbox", "read-only", "--model", "{model}", "{prompt}"},
+			"codex":       {"codex", "exec", "-c", `model_reasoning_effort="{effort}"`, "--sandbox", "read-only", "--model", "{model}", "{prompt}"},
 			"cursor":      {"cursor-agent", "--print", "--trust", "--mode", "plan", "--model", "{model}", "{prompt}"},
 		}
 	}
 	return map[string][]string{
-		"opencode":    {"opencode", "run", "--model", "{model}", "{prompt}"},
-		"commandcode": {"commandcode", "--no-session", "--skip-onboarding", "--no-auto-update", "--yolo", "--model", "{model}", "-p", "{prompt}"},
+		"opencode":    {"opencode", "run", "--model", "{model}#{effort}", "{prompt}"},
+		"commandcode": {"commandcode", "--no-session", "--skip-onboarding", "--no-auto-update", "--yolo", "--model", "{model}", "--effort", "{effort}", "-p", "{prompt}"},
 		"qwen":        {"qwen", "--yolo", "--model", "{model}", "-p", "{prompt}"},
-		"codex":       {"codex", "exec", "--model", "{model}", "{prompt}"},
+		"codex":       {"codex", "exec", "-c", `model_reasoning_effort="{effort}"`, "--model", "{model}", "{prompt}"},
 		"cursor":      {"cursor-agent", "--print", "--trust", "--yolo", "--model", "{model}", "{prompt}"},
 	}
 }
@@ -98,24 +99,23 @@ func sanitizeReadOnlyCLIArgv(argv []string, providerName, permission string) []s
 	return out
 }
 
-func resolveDefaultCLITemplate(provider, prompt, model, timeout string) ([]string, bool) {
-	tmpls := DefaultCLIProviderTemplates()
-	tmpl, ok := tmpls[strings.ToLower(strings.TrimSpace(provider))]
+func (cli *cliInvocation) resolveDefaultCLITemplate(provider, prompt, model, timeout string) []string {
+	tmpls := DefaultCLIProviderTemplatesForPermission(cli.permission)
+	provider = strings.ToLower(strings.TrimSpace(provider))
+	tmpl, ok := tmpls[provider]
 	if !ok {
-		return nil, false
+		return nil // Fall back to the dispatch-contract argv.
 	}
-	if strings.TrimSpace(model) == "" {
-		filtered := make([]string, 0, len(tmpl))
-		for i := 0; i < len(tmpl); i++ {
-			if tmpl[i] == "--model" && i+1 < len(tmpl) && tmpl[i+1] == "{model}" {
-				i++
-				continue
-			}
-			filtered = append(filtered, tmpl[i])
+	if i := slices.Index(tmpl, "--model"); i >= 0 && i+1 < len(tmpl) {
+		if strings.TrimSpace(model) == "" {
+			tmpl = slices.Delete(tmpl, i, i+2)
+		} else if cli.effort == "" {
+			// OpenCode still needs the base model without a variant.
+			tmpl[i+1] = "{model}"
+			cli.passed = cli.baked
 		}
-		tmpl = filtered
 	}
-	return SubstituteTemplate(tmpl, prompt, model, timeout), true
+	return cli.expand(tmpl, prompt, model, timeout)
 }
 
 const maxIgnoredHashBytes = 1 << 20 // 1 MiB threshold for exact pre/post hash comparison
@@ -134,6 +134,11 @@ type DiffFirewallOptions struct {
 	Claim           *receipt.ClaimBinding
 	BaselineIgnored map[string]IgnoredFileStamp
 	CheckIgnored    bool
+
+	// ignoredWrites, when set, receives the git-ignored paths that a read
+	// attempt wrote inside its throwaway worktree, instead of failing on them.
+	ignoredWrites *[]string
+	workerContext *workerContextEvidence
 }
 
 var exemptCLIRuntimeDirs = []string{
@@ -295,10 +300,18 @@ func parsePorcelainZRecords(out []byte, worktreeDir, permission string, opts Dif
 		if xy == "!!" && opts.BaselineIgnored != nil && ignoredFileUnchanged(worktreeDir, relSlash, opts.BaselineIgnored) {
 			continue
 		}
+		if opts.workerContext != nil && opts.workerContext.allowsWorktreeStatus(relSlash, xy) {
+			continue
+		}
 
 		// Tool-owned ephemeral directories get no exemption when ClaimBinding is
 		// active, on tracked/renamed entries, or for .g8s governance paths (F01).
 		if claim == nil && isUntrackedOrIgnored && isExemptEphemeralRuntimePath(relSlash, permission) {
+			continue
+		}
+
+		if xy == "!!" && opts.ignoredWrites != nil && claim == nil && !isGovernancePath(relSlash) {
+			*opts.ignoredWrites = append(*opts.ignoredWrites, relSlash)
 			continue
 		}
 
@@ -357,6 +370,17 @@ func VerifyWorktreeDiffScopeWithOptions(worktreeDir, permission string, allowedP
 	if perr != nil {
 		return nil, perr
 	}
+	if opts.workerContext != nil {
+		changed, err := opts.workerContext.checkWorktree(dir)
+		if err != nil {
+			return nil, fmt.Errorf("E_DIFF_FIREWALL_UNVERIFIABLE: verify worker context: %w", err)
+		}
+		for _, path := range changed {
+			if !slices.Contains(touched, path) {
+				touched = append(touched, path)
+			}
+		}
+	}
 	if claim != nil {
 		var violations []string
 		for _, p := range touched {
@@ -365,7 +389,7 @@ func VerifyWorktreeDiffScopeWithOptions(worktreeDir, permission string, allowedP
 			}
 		}
 		if len(violations) > 0 {
-			return violations, fmt.Errorf("%w: %s", receipt.ErrClaimFenceOutOfScope, strings.Join(violations, ", "))
+			return violations, fmt.Errorf("%w: %s", receipt.ErrClaimFenceOutOfScope, summarizePaths(violations))
 		}
 	}
 
@@ -375,7 +399,7 @@ func VerifyWorktreeDiffScopeWithOptions(worktreeDir, permission string, allowedP
 
 	if isDiffFirewallReadPermission(permission) {
 		return touched, fmt.Errorf("E_DIFF_FIREWALL_READ_ONLY_MUTATION: %d files modified under %s permission: %s",
-			len(touched), permission, strings.Join(touched, ", "))
+			len(touched), permission, summarizePaths(touched))
 	}
 
 	if len(allowedPaths) == 0 {
@@ -390,7 +414,7 @@ func VerifyWorktreeDiffScopeWithOptions(worktreeDir, permission string, allowedP
 	}
 	if len(violations) > 0 {
 		return violations, fmt.Errorf("E_DIFF_FIREWALL_OUT_OF_SCOPE: %d files modified outside write receipt scope (%v): %s",
-			len(violations), allowedPaths, strings.Join(violations, ", "))
+			len(violations), allowedPaths, summarizePaths(violations))
 	}
 	return nil, nil
 }

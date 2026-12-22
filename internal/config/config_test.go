@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,6 +17,24 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Exit(m.Run())
+}
+
+func TestIssuerPolicyLoad(t *testing.T) {
+	for _, tc := range []struct {
+		class, field string
+	}{
+		{"api_call", `"tls_issuer_allow":[""]`},
+		{"api_call", `"tls_issuer_allow":null`},
+		{"api_call", `"tls_issuer_deny":[null]`},
+		{"api_call", `"tls_issuer_deny":["ok","  "]`},
+		{"platform_dispatch", `"tls_issuer_allow":["Test CA"]`},
+		{"platform_dispatch", `"tls_issuer_deny":[]`},
+	} {
+		raw := fmt.Sprintf(`{"providers":[{"class":%q,"name":"test","base_url":"https://example.org","slots":1,"allow_unlisted_models":true,%s}]}`, tc.class, tc.field)
+		if _, err := Load(writeTemp(t, raw)); err == nil || !strings.Contains(err.Error(), "tls_issuer") {
+			t.Errorf("expected issuer validation error for %s, got %v", raw, err)
+		}
+	}
 }
 
 func TestProviderEnforcement(t *testing.T) {
@@ -62,6 +81,56 @@ func writeTemp(t *testing.T, content string) string {
 		t.Fatalf("write temp config: %v", err)
 	}
 	return path
+}
+
+func TestLoadWorkerContext(t *testing.T) {
+	for _, tc := range []struct {
+		name, field string
+		want        []string
+	}{
+		{"absent", ``, nil},
+		{"default", `,"worker_context":{"charter":"charter.md"}`, []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md", ".claude"}},
+		{"empty", `,"worker_context":{"charter":"charter.md","strip":[]}`, []string{}},
+		{"custom", `,"worker_context":{"charter":"charter.md","strip":["INSTRUCTIONS.md"]}`, []string{"INSTRUCTIONS.md"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := writeTemp(t, `{"providers":[{"class":"platform_dispatch","name":"codex","models":[{"id":"m"}]`+tc.field+`}]}`)
+			file, err := Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := file.Providers[0].WorkerContext
+			if tc.want == nil {
+				if ctx != nil {
+					t.Fatalf("unexpected worker context: %+v", ctx)
+				}
+				return
+			}
+			if ctx == nil || ctx.Charter != filepath.Join(filepath.Dir(path), "charter.md") || !slices.Equal(ctx.StripPaths(), tc.want) {
+				t.Fatalf("worker context = %+v, want charter sibling and strip %v", ctx, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoadRejectsInvalidWorkerContext(t *testing.T) {
+	for _, tc := range []struct{ field, want string }{
+		{`{"strip":[]}`, "worker_context.charter"},
+		{`{"charter":"charter.md","strip":["/tmp/AGENTS.md"]}`, "worker_context.strip"},
+		{`{"charter":"charter.md","strip":["C:\\tmp\\AGENTS.md"]}`, "worker_context.strip"},
+		{`{"charter":"charter.md","strip":[".."]}`, "worker_context.strip"},
+		{`{"charter":"charter.md","strip":["../AGENTS.md"]}`, "worker_context.strip"},
+		{`{"charter":"charter.md","strip":["nested/AGENTS.md"]}`, "worker_context.strip"},
+		{`{"charter":"charter.md","strip":["nested\\AGENTS.md"]}`, "worker_context.strip"},
+		{`{"charter":"charter.md","strip":[".git"]}`, "worker_context.strip"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			path := writeTemp(t, `{"providers":[{"class":"platform_dispatch","name":"codex","models":[{"id":"m"}],"worker_context":`+tc.field+`}]}`)
+			if _, err := Load(path); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want %s validation error", err, tc.want)
+			}
+		})
+	}
 }
 
 func TestLoadAcceptsValidMixedClasses(t *testing.T) {
@@ -317,6 +386,50 @@ func TestInitwizFixturePassesValidator(t *testing.T) {
 			if strings.Contains(m.ID, "gemini-3.8-") {
 				t.Errorf("found deprecated gemini-3.8- model ID: %s", m.ID)
 			}
+		}
+	}
+}
+
+func TestProviderEffortStyle(t *testing.T) {
+	for _, style := range []string{"baked-name", "none", "invalid"} {
+		t.Run(style, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "providers.json")
+			data := `{"providers":[{"class":"platform_dispatch","name":"custom","effort_style":"` + style + `","models":[{"id":"m"}]}]}`
+			if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f, err := Load(path)
+			if style == "invalid" {
+				if err == nil {
+					t.Fatal("expected unknown provider effort style to be rejected")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.Providers[0].Models[0].EffortStyle; got != style {
+				t.Errorf("model inherited %q, want %q", got, style)
+			}
+		})
+	}
+}
+
+func TestCLIEffortStyleMatchesSelectedModel(t *testing.T) {
+	p := ProviderEntry{Name: "custom", EffortStyle: EffortStyleNamed, Models: []ModelEntry{
+		{ID: "p/*", EffortStyle: EffortStyleNamed},
+		{ID: "p/fixed", EffortStyle: EffortStyleNone},
+		{ID: "baked-{effort}", EffortStyle: EffortStyleBakedName},
+		{ID: "other-high", EffortStyle: EffortStyleBakedName},
+	}}
+	for model, want := range map[string]string{
+		"p/fixed#high": EffortStyleNone,
+		"baked-medium": EffortStyleBakedName,
+		"other-low":    EffortStyleBakedName,
+		"p/normal":     EffortStyleNamed,
+	} {
+		if got := p.CLIEffortStyle(model); got != want {
+			t.Errorf("%s style = %q, want %q", model, got, want)
 		}
 	}
 }
@@ -755,5 +868,53 @@ func TestResolveProviderForModel(t *testing.T) {
 	_, err = ResolveProviderForModel(f, "", "")
 	if err == nil {
 		t.Fatal("expected error when both provider name and model ID are empty")
+	}
+}
+
+// TestProvidersPathPrecedence pins #1075: every command resolves the same file.
+func TestProvidersPathPrecedence(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	fallback := filepath.Join(home, ".config", "g8s", "providers.json")
+	for _, tc := range []struct{ name, configVar, legacyVar, want, wantOverride string }{
+		{"both set", "a.json", "b.json", "a.json", "a.json"},
+		{"config only", "a.json", "", "a.json", "a.json"},
+		{"legacy only", "", "b.json", "b.json", "b.json"},
+		{"neither", "", "", fallback, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("G8S_PROVIDERS_CONFIG", tc.configVar)
+			t.Setenv("G8S_PROVIDERS", tc.legacyVar)
+			if got := ProvidersPath(); got != tc.want {
+				t.Errorf("ProvidersPath() = %q, want %q", got, tc.want)
+			}
+			if got := ProvidersPathOverride(); got != tc.wantOverride {
+				t.Errorf("ProvidersPathOverride() = %q, want %q", got, tc.wantOverride)
+			}
+		})
+	}
+}
+
+// TestProvidersEnvReadInOnePlace fails when a command reads the provider path
+// variables itself instead of calling ProvidersPath or ProvidersPathOverride.
+func TestProvidersEnvReadInOnePlace(t *testing.T) {
+	for _, dir := range []string{"../../cmd/g8s", "../doctor", "../../tools/f0"} {
+		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("no Go files in %s (err=%v)", dir, err)
+		}
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			src, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(src), `os.Getenv("G8S_PROVIDERS`) {
+				t.Errorf("%s reads G8S_PROVIDERS* directly; use config.ProvidersPath", file)
+			}
+		}
 	}
 }

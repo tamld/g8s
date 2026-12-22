@@ -40,7 +40,7 @@ verification_skills:
   - name: g8s-blind-verifier
     entry: skills/g8s-blind-verifier/SKILL.md
     layer: L2_blind_packet
-    gate_command: "./bin/g8s blind-verify --json"
+    gate_command: "./bin/g8s blind-verify --provider 9router --json"
 
   - name: g8s-red-prove
     entry: skills/g8s-red-prove/SKILL.md

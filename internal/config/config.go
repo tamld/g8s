@@ -43,18 +43,52 @@ type ProviderEntry struct {
 	BaseURL             string            `json:"base_url,omitempty"`
 	BaseURLEnv          string            `json:"base_url_env,omitempty"` // optional env var overriding base_url at runtime (e.g. "NINEROUTER_URL")
 	AuthEnv             string            `json:"auth_env,omitempty"`
+	TLSIssuerAllow      TLSIssuerList     `json:"tls_issuer_allow,omitempty"`
+	TLSIssuerDeny       TLSIssuerList     `json:"tls_issuer_deny,omitempty"`
 	Headers             map[string]string `json:"headers,omitempty"`               // optional static HTTP headers
 	AllowUnlistedModels bool              `json:"allow_unlisted_models,omitempty"` // allow arbitrary upstream model IDs (e.g. nvidia/*, openrouter/*) when provider is explicitly targeted
 	DisableQueueExec    bool              `json:"disable_queue_exec,omitempty"`    // opt-out of queue execution for api_call providers
 	Models              []ModelEntry      `json:"models"`
+	EffortStyle         string            `json:"effort_style,omitempty"`
 	Slots               int               `json:"slots,omitempty"`
 
 	// Args optionally declares an operator-defined invocation template for
 	// platform_dispatch binaries that do not speak the g8s dispatch
-	// contract (DELTA-10 R6). Placeholders {prompt}, {model} and {timeout}
+	// contract (DELTA-10 R6). Placeholders {prompt}, {model}, {effort} and {timeout}
 	// are substituted verbatim into the exec argv; templates never
 	// originate from task payloads.
 	Args []string `json:"args,omitempty"`
+
+	WorkerContext *WorkerContext `json:"worker_context,omitempty"`
+}
+
+// WorkerContext installs a task-only charter in ephemeral worker worktrees.
+// Relative charter paths are resolved against the provider config directory.
+type WorkerContext struct {
+	Charter string   `json:"charter"`
+	Strip   []string `json:"strip"`
+}
+
+// StripPaths returns the configured paths, defaulting only when strip is nil.
+func (c WorkerContext) StripPaths() []string {
+	if c.Strip != nil {
+		return c.Strip
+	}
+	return []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md", ".claude"}
+}
+
+func (c WorkerContext) Validate() error {
+	if strings.TrimSpace(c.Charter) == "" {
+		return errors.New("worker_context.charter is required")
+	}
+	for _, name := range c.StripPaths() {
+		if !filepath.IsLocal(name) || name == "." || name == ".." ||
+			strings.ContainsAny(name, "/\\:\x00") || strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") ||
+			strings.EqualFold(name, ".git") {
+			return fmt.Errorf("worker_context.strip: %q must name a top-level worktree entry outside Git metadata", name)
+		}
+	}
+	return nil
 }
 
 const (
@@ -88,6 +122,24 @@ func BuiltinPlatformProviders() []ProviderEntry {
 // SupportsDirectExecution reports whether the provider can be called directly (api_call class).
 func (p ProviderEntry) SupportsDirectExecution() bool {
 	return p.Class == classAPICall
+}
+
+// TLSIssuerList rejects explicit nulls so malformed rules cannot disable checks.
+type TLSIssuerList []string
+
+func (list *TLSIssuerList) UnmarshalJSON(data []byte) error {
+	var values []string
+	if err := json.Unmarshal(data, &values); err != nil || values == nil {
+		return errors.New("tls_issuer_allow and tls_issuer_deny must be string lists")
+	}
+	for i, value := range values {
+		values[i] = strings.TrimSpace(value)
+		if values[i] == "" {
+			return errors.New("tls_issuer_allow and tls_issuer_deny require non-empty strings")
+		}
+	}
+	*list = values
+	return nil
 }
 
 // EffectiveBaseURL returns the resolved base URL, checking BaseURLEnv first.
@@ -337,6 +389,22 @@ func Load(path string) (*File, error) {
 		return nil, fmt.Errorf("parse provider config: %w", err)
 	}
 	for i, p := range f.Providers {
+		if p.Class != classAPICall && (p.TLSIssuerAllow != nil || p.TLSIssuerDeny != nil) {
+			return nil, fmt.Errorf("provider %d (%s): tls_issuer_allow and tls_issuer_deny require an api_call provider", i, p.Name)
+		}
+		if c := p.WorkerContext; c != nil {
+			if err := c.Validate(); err != nil {
+				return nil, fmt.Errorf("provider %d (%s): %w", i, p.Name, err)
+			}
+			c.Strip = c.StripPaths()
+			if !filepath.IsAbs(c.Charter) {
+				charter, err := filepath.Abs(filepath.Join(filepath.Dir(path), c.Charter))
+				if err != nil {
+					return nil, fmt.Errorf("provider %d (%s): resolve worker_context.charter: %w", i, p.Name, err)
+				}
+				c.Charter = charter
+			}
+		}
 		if p.EffectiveEnforcement() != EnforcementExternalCLI && p.EffectiveEnforcement() != EnforcementInProcess {
 			return nil, fmt.Errorf("provider %d (%s): unknown enforcement %q (want external-cli or in-process)", i, p.Name, p.Enforcement)
 		}
@@ -362,6 +430,9 @@ func Load(path string) (*File, error) {
 				return nil, fmt.Errorf("provider %d (%s): slots must be >= 1 for api_call entries", i, p.Name)
 			}
 		case classPlatformDispatch:
+			if p.EffortStyle != "" && !IsValidEffortStyle(p.EffortStyle) {
+				return nil, fmt.Errorf("provider %d (%s): unknown effort_style %q", i, p.Name, p.EffortStyle)
+			}
 			if strings.TrimSpace(p.Name) == "" {
 				return nil, fmt.Errorf("provider %d: name is required for platform_dispatch entries", i)
 			}
@@ -373,6 +444,9 @@ func Load(path string) (*File, error) {
 		}
 
 		for j := range p.Models {
+			if p.Class == classPlatformDispatch && p.Models[j].EffortStyle == "" {
+				p.Models[j].EffortStyle = p.EffortStyle
+			}
 			if strings.TrimSpace(p.Models[j].ID) == "" {
 				return nil, fmt.Errorf("provider %d (%s): model %d: id is required", i, p.Name, j)
 			}
@@ -387,22 +461,39 @@ func Load(path string) (*File, error) {
 	return &f, nil
 }
 
-// LoadProvidersConfig loads the provider configuration from the environment
-// or standard config locations:
+// ProvidersPathOverride returns the operator's explicit providers file from the
+// environment, or "" when none is set. G8S_PROVIDERS_CONFIG wins over
+// G8S_PROVIDERS. Every command must resolve the file through this helper or
+// ProvidersPath: when submit and worker read different variables, a run
+// isolated with one of them silently used the operator's real config (#1075).
+func ProvidersPathOverride() string {
+	if path := os.Getenv("G8S_PROVIDERS_CONFIG"); path != "" {
+		return path
+	}
+	return os.Getenv("G8S_PROVIDERS")
+}
+
+// ProvidersPath resolves the provider configuration file:
 //  1. G8S_PROVIDERS_CONFIG
 //  2. G8S_PROVIDERS
 //  3. ~/.config/g8s/providers.json
+//
+// It returns "" only when no variable is set and there is no home directory.
+// The file may not exist.
+func ProvidersPath() string {
+	if path := ProvidersPathOverride(); path != "" {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".config", "g8s", "providers.json")
+}
+
+// LoadProvidersConfig loads the provider configuration from ProvidersPath.
 func LoadProvidersConfig() (*File, error) {
-	path := os.Getenv("G8S_PROVIDERS_CONFIG")
-	if path == "" {
-		path = os.Getenv("G8S_PROVIDERS")
-	}
-	if path == "" {
-		home, err := os.UserHomeDir()
-		if err == nil && home != "" {
-			path = filepath.Join(home, ".config", "g8s", "providers.json")
-		}
-	}
+	path := ProvidersPath()
 	if path == "" {
 		return nil, errors.New("no provider config path configured")
 	}

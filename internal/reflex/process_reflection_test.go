@@ -114,8 +114,8 @@ func TestJevPromptsRegistryParityAndModelPinning(t *testing.T) {
 		t.Fatalf("Score 5.0 should invert to risk 0.0, got %.2f", sig.RiskScore)
 	}
 	verdict := EvaluateOutputQuality(sig)
-	if verdict.Quality != 5.0 {
-		t.Fatalf("expected quality 5.0, got %.2f", verdict.Quality)
+	if verdict.JevRiskScore == nil || *verdict.JevRiskScore != 0 || verdict.Action != "accept" {
+		t.Fatalf("expected live zero risk, got %+v", verdict)
 	}
 }
 

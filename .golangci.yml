@@ -25,6 +25,7 @@ linters:
         - (*golang.org/x/sys/windows/registry.Key).Close
         - (io.ReadCloser).Close
         - os.Remove
+        - golang.org/x/sys/windows.CloseHandle
     gosec:
       excludes:
         - G115 # Safe bounded integer conversions in telemetry/supervisor

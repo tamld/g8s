@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/tamld/g8s/internal/config"
 )
 
 func init() {
@@ -504,7 +506,7 @@ func WireDefaultT3Options(opts *T3VerifyOptions) {
 		opts.F0Provider = "agy"
 	}
 	if len(opts.AvailableProviders) == 0 {
-		if cfgPath := strings.TrimSpace(os.Getenv("G8S_PROVIDERS")); cfgPath != "" {
+		if cfgPath := strings.TrimSpace(config.ProvidersPathOverride()); cfgPath != "" {
 			if configured := loadConfiguredProviderNames(cfgPath); len(configured) > 0 {
 				opts.AvailableProviders = configured
 			}
@@ -579,7 +581,7 @@ func verifyT3Command(args []string) int {
 					opts.AvailableProviders = append(opts.AvailableProviders, p)
 				}
 			}
-		} else if os.Getenv("G8S_PROVIDERS") == "" {
+		} else if config.ProvidersPathOverride() == "" {
 			if home, err := os.UserHomeDir(); err == nil && home != "" {
 				defaultCfg := filepath.Join(home, ".config", "g8s", "providers.json")
 				if configured := loadConfiguredProviderNames(defaultCfg); len(configured) > 0 {

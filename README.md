@@ -260,10 +260,12 @@ g8s/
 │   ├── mesh/ — implements peer-to-peer coordinator claim fencing, keepalive leases, and message transport across federated g8s nodes (DELTA-46)
 │   ├── orchestrator/ — implements the Brain→Worker fan-out layer that sits on top of internal/dispatch (the AGY CLI adapter, one backend among many) and internal/controlplane (SQLite WAL task store)
 │   ├── pathutil/ — provides cross-platform path resolution for g8s data, configuration, cache, and state files across Windows, Linux, and macOS
+│   ├── policy/ — holds a supervisor's dispatch rules as data and checks them before any work starts
 │   ├── premise/ — implements the DELTA-42 Premise Challenge & Sycophancy Gate: it decomposes an operator request or supervisor brief into atomic claims and classifies each claim into an evidence tier
 │   ├── process/ — provides cross-platform process discovery, inspection, and termination primitives for g8s lifecycle management per DEBT-36
 │   ├── provenance/ — implements per-message provenance classification for coordinator input streams (issue #977 PR-2 — the labeling half of the Context Authority Firewall; threat model docs/security/context-authority-firewall-threat-model.md §4 step 1, vector V5 "summary losing provenance")
 │   ├── provider/ — implements native discovery and concurrency governance for external AI worker binaries, per DELTA-05 (spec/openspec/05-provider-and-resource-pool-spec.md)
+│   ├── quota/ — reports how much of each subscription window a provider CLI has used
 │   ├── reach/ — implements read-only platform data acquisition: an in-code channel registry, ordered fallback dispatch, and error classification for external research fetches
 │   ├── receipt/ — implements zero-trust write receipts for delegated workspace mutations
 │   ├── reflection/ — defines the evidence-bound D-09 JUDGE contract
@@ -281,6 +283,7 @@ g8s/
 │   ├── sleep/ — manages operator away cycles, tracks background execution events, and generates wake-up briefings
 │   ├── state/ — implements pure FSM transition validation and append-only event logging across all g8s lifecycle domains per DEBT-31
 │   ├── supervisor/ — coordinates the fix loop across planning, role enforcement, worker execution, review, and RCA
+│   ├── swarm/ — checks one item per verifier call and combines evidence-backed verdicts
 │   ├── telemetry/ — ingests execution trace events, distills failure patterns, and provides preflight context injection
 │   ├── testenv/ — provides helpers imported only by test files
 │   ├── vault/ — implements a Zero-CGO, decoupled Knowledge Vault for g8s utilizing SQLite FTS5 with BM25 ranking to index and retrieve Tri-Anchor contextual distillation records

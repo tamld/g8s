@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"github.com/tamld/g8s/internal/dispatch"
 	"github.com/tamld/g8s/internal/fsops"
 	"github.com/tamld/g8s/internal/harness"
+	"github.com/tamld/g8s/internal/policy"
 	"github.com/tamld/g8s/internal/provider"
 	"github.com/tamld/g8s/internal/receipt"
 	"github.com/tamld/g8s/internal/search"
@@ -106,6 +108,16 @@ func blockedStatus(status, message string) *jsonRPCError {
 	}
 }
 
+// policyError maps a policy refusal to its structured form and every other
+// error to an internal error.
+func policyError(err error) *jsonRPCError {
+	var refusal *policy.Refusal
+	if errors.As(err, &refusal) {
+		return &jsonRPCError{Code: codeInvalidParams, Message: refusal.Error(), Data: refusal.Data()}
+	}
+	return &jsonRPCError{Code: codeInternal, Message: err.Error()}
+}
+
 // workerTierGuard is the Authority Sink Gate worker-context guard shared by
 // the privileged authority sinks (issue #977 PR-2, threat model §2 — the mesh
 // tool's inline guard at coordinatorMeshTool is the reference GATED pattern):
@@ -169,6 +181,13 @@ func (s *Server) dispatchTool(ctx context.Context, args json.RawMessage) (any, *
 				"setup_hint": "install the agy CLI (npm i -g agy) or point AGY_BIN at the binary",
 			},
 		}
+	}
+	// The synchronous dispatcher always runs agy with its default model.
+	if err := policy.Admit(ctx, policy.Request{
+		Entrypoint: "g8s_dispatch", Provider: "agy", Role: a.Role, Permission: a.Permission,
+		AddDirs: a.AddDirs, Prompt: a.Prompt,
+	}); err != nil {
+		return nil, policyError(err)
 	}
 	result, runErr := s.dispatch.Dispatch(ctx, SyncDispatchRequest{
 		Prompt:          a.Prompt,
@@ -657,6 +676,12 @@ func (s *Server) llmCallTool(ctx context.Context, args json.RawMessage) (any, *j
 		}
 	}
 
+	if err := policy.Admit(ctx, policy.Request{
+		Entrypoint: "g8s_llm_call", Provider: entry.Name, Model: model, Role: policy.RoleDirectCall,
+		Permission: "supplied_text", Effort: a.Effort, Prompt: effectivePrompt,
+	}); err != nil {
+		return nil, policyError(err)
+	}
 	hp := provider.NewHTTPProviderFromConfig(*entry)
 	opts := provider.ExecuteOptions{
 		SystemPrompt: a.System,

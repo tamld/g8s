@@ -32,6 +32,7 @@ type OpenAIProvider struct {
 	headers    map[string]string
 	version    string
 	httpClient *http.Client
+	issuers    TLSIssuerPolicy
 	catalog    *config.Catalog
 }
 
@@ -55,6 +56,7 @@ func NewHTTPProviderFromConfig(entry config.ProviderEntry) *OpenAIProvider {
 	for k, v := range entry.Headers {
 		headers[k] = v
 	}
+	issuers := NewTLSIssuerPolicy(entry)
 	return &OpenAIProvider{
 		name:       entry.Name,
 		baseURL:    entry.EffectiveBaseURL(),
@@ -62,13 +64,14 @@ func NewHTTPProviderFromConfig(entry config.ProviderEntry) *OpenAIProvider {
 		authEnv:    entry.AuthEnv,
 		protocol:   entry.EffectiveProtocol(),
 		headers:    headers,
-		httpClient: &http.Client{Timeout: 120 * time.Second},
+		issuers:    issuers,
+		httpClient: issuers.Client(&http.Client{Timeout: 120 * time.Second}),
 	}
 }
 
 // WithHTTPClient overrides the HTTP client for testing.
 func (p *OpenAIProvider) WithHTTPClient(client *http.Client) *OpenAIProvider {
-	p.httpClient = client
+	p.httpClient = p.issuers.Client(client)
 	return p
 }
 
@@ -151,6 +154,10 @@ func (p *OpenAIProvider) Available(ctx context.Context) error {
 				healthReq.Header.Set(k, v)
 			}
 			hResp, doErr := p.httpClient.Do(healthReq)
+			var refused *TLSIssuerRefusedError
+			if errors.As(doErr, &refused) {
+				return refused
+			}
 			if doErr == nil {
 				defer hResp.Body.Close()
 				if hResp.StatusCode == http.StatusOK {
@@ -357,8 +364,12 @@ func (p *OpenAIProvider) StartRequest(ctx context.Context, spec Spec) (RequestHa
 		return nil, &sandbox.PolicyRejectionError{Err: sentinel, Report: policyReport}
 	}
 
-	if err := p.Available(ctx); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrProviderUnavailable, err)
+	// Send a single authenticated request under an issuer policy. Streaming
+	// also needs the idle timer to cover the very first response.
+	if !spec.Stream && !p.issuers.enabled() {
+		if err := p.Available(ctx); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrProviderUnavailable, err)
+		}
 	}
 
 	model := spec.Model
@@ -496,110 +507,80 @@ func (p *OpenAIProvider) startAnthropicRequest(ctx context.Context, spec Spec, e
 	}
 
 	h := newAsyncRequestHandleWithPolicy(p.name, cancel, policyReport)
-	client := p.clientForTimeout(spec.Timeout)
-
-	go func() {
-		resp, err := client.Do(req)
-		if err != nil {
-			rc := Receipt{Status: "FAILED", Stderr: err.Error(), ExitCode: 1}
-			p.applyEffortTelemetry(&rc, effRes)
-			if errors.Is(reqCtx.Err(), context.Canceled) {
-				rc.Status = "CANCELLED"
-				rc.ExitCode = -1
-				h.complete(rc, context.Canceled)
-				return
-			}
-			if errors.Is(reqCtx.Err(), context.DeadlineExceeded) {
-				rc.Status = "TIMEOUT"
-				rc.ExitCode = -1
-				h.complete(rc, reqCtx.Err())
-				return
-			}
-			h.complete(rc, fmt.Errorf("anthropic request failed: %w", err))
-			return
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode != http.StatusOK {
-			respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-			fullErr := fmt.Sprintf("%s returned status %d: %s", p.name, resp.StatusCode, string(respBody))
-			rc := Receipt{Status: "FAILED", Stderr: fullErr, ExitCode: 1}
-			p.applyEffortTelemetry(&rc, effRes)
-			h.complete(rc, nil)
-			return
-		}
-
-		useSSE := strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")
-		br := bufio.NewReader(resp.Body)
-		if !useSSE && spec.Stream && !isJSONStreamStart(br) {
-			useSSE = true
-		}
-		if useSSE {
-			rc := p.consumeAnthropicSSE(br, h)
-			p.applyEffortTelemetry(&rc, effRes)
-			h.complete(rc, nil)
-			return
-		}
-
-		var anthResp struct {
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-			Model string `json:"model"`
-			Usage struct {
-				InputTokens  int `json:"input_tokens"`
-				OutputTokens int `json:"output_tokens"`
-			} `json:"usage"`
-			Error *struct {
-				Type    string `json:"type"`
-				Message string `json:"message"`
-			} `json:"error,omitempty"`
-		}
-
-		if err := json.NewDecoder(br).Decode(&anthResp); err != nil {
-			rc := Receipt{Status: "FAILED", Stderr: fmt.Sprintf("decode anthropic response: %v", err), ExitCode: 1}
-			p.applyEffortTelemetry(&rc, effRes)
-			h.complete(rc, nil)
-			return
-		}
-		if anthResp.Error != nil {
-			rc := Receipt{Status: "FAILED", Stderr: fmt.Sprintf("anthropic api error: %s", anthResp.Error.Message), ExitCode: 1}
-			p.applyEffortTelemetry(&rc, effRes)
-			h.complete(rc, nil)
-			return
-		}
-		if len(anthResp.Content) == 0 {
-			rc := Receipt{Status: "FAILED", Stderr: "no content in anthropic response", ExitCode: 1}
-			p.applyEffortTelemetry(&rc, effRes)
-			h.complete(rc, nil)
-			return
-		}
-
-		var sb strings.Builder
-		for _, block := range anthResp.Content {
-			if block.Type == "text" {
-				sb.WriteString(block.Text)
-			}
-		}
-		content := sb.String()
-		h.streamBuf.WriteString(content)
-		inputTokens := anthResp.Usage.InputTokens
-		outputTokens := anthResp.Usage.OutputTokens
-		rc := Receipt{
-			Status:        "COMPLETED",
-			Stdout:        content,
-			ExitCode:      0,
-			ModelResolved: anthResp.Model,
-			InputTokens:   inputTokens,
-			OutputTokens:  outputTokens,
-			TotalTokens:   inputTokens + outputTokens,
-		}
-		p.applyEffortTelemetry(&rc, effRes)
-		h.complete(rc, nil)
-	}()
-
+	go p.runHTTP(req, spec, h, effRes, "anthropic")
 	return h, nil
+}
+
+func decodeAnthropicResponse(br io.Reader, h *asyncRequestHandle) Receipt {
+	var anthResp struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		Model string `json:"model"`
+		Usage struct {
+			InputTokens  int `json:"input_tokens"`
+			OutputTokens int `json:"output_tokens"`
+		} `json:"usage"`
+		Error *struct {
+			Type    string `json:"type"`
+			Message string `json:"message"`
+		} `json:"error,omitempty"`
+	}
+
+	if err := json.NewDecoder(br).Decode(&anthResp); err != nil {
+		return Receipt{Status: "FAILED", Stderr: fmt.Sprintf("decode anthropic response: %v", err), ExitCode: 1}
+	}
+	if anthResp.Error != nil {
+		return Receipt{Status: "FAILED", Stderr: fmt.Sprintf("anthropic api error: %s", anthResp.Error.Message), ExitCode: 1}
+	}
+	if len(anthResp.Content) == 0 {
+		return Receipt{Status: "FAILED", Stderr: "no content in anthropic response", ExitCode: 1}
+	}
+
+	var sb strings.Builder
+	for _, block := range anthResp.Content {
+		if block.Type == "text" {
+			sb.WriteString(block.Text)
+		}
+	}
+	content := sb.String()
+	h.streamBuf.WriteString(content)
+	inputTokens := anthResp.Usage.InputTokens
+	outputTokens := anthResp.Usage.OutputTokens
+	return Receipt{
+		Status:        "COMPLETED",
+		Stdout:        content,
+		ExitCode:      0,
+		ModelResolved: anthResp.Model,
+		InputTokens:   inputTokens,
+		OutputTokens:  outputTokens,
+		TotalTokens:   inputTokens + outputTokens,
+	}
+}
+
+func nextSSEData(scanner *bufio.Scanner, terminal string) (string, error) {
+	for scanner.Scan() {
+		field, value, ok := strings.Cut(strings.TrimSpace(scanner.Text()), ":")
+		if !ok {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		if field == "event" && value == "error" {
+			return "", errors.New("provider sent SSE error event")
+		}
+		if field == "data" && value != "" {
+			return value, nil
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return "", fmt.Errorf("read stream: %w", err)
+	}
+	return "", fmt.Errorf("stream ended before %s", terminal)
+}
+
+func streamFailure(msg string) Receipt {
+	return Receipt{Status: "FAILED", Stderr: msg, ExitCode: 1, Streamed: true}
 }
 
 func (p *OpenAIProvider) consumeAnthropicSSE(r io.Reader, h *asyncRequestHandle) Receipt {
@@ -612,14 +593,10 @@ func (p *OpenAIProvider) consumeAnthropicSSE(r io.Reader, h *asyncRequestHandle)
 		inputTokens   int
 		outputTokens  int
 	)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if !strings.HasPrefix(line, "data:") {
-			continue
-		}
-		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if payload == "" || payload == "[DONE]" {
-			continue
+	for {
+		payload, err := nextSSEData(scanner, "message_stop")
+		if err != nil {
+			return streamFailure(err.Error())
 		}
 		var evt struct {
 			Type    string `json:"type"`
@@ -645,8 +622,14 @@ func (p *OpenAIProvider) consumeAnthropicSSE(r io.Reader, h *asyncRequestHandle)
 		if err := json.Unmarshal([]byte(payload), &evt); err != nil {
 			return Receipt{Status: "FAILED", Stderr: fmt.Sprintf("decode anthropic stream event: %v", err), ExitCode: 1, Streamed: true}
 		}
-		if evt.Error != nil && evt.Error.Message != "" {
-			return Receipt{Status: "FAILED", Stderr: fmt.Sprintf("anthropic stream error: %s", evt.Error.Message), ExitCode: 1, Streamed: true}
+		if evt.Error != nil {
+			return streamFailure("anthropic stream error: " + evt.Error.Message)
+		}
+		if evt.Type == "error" {
+			return streamFailure("anthropic stream error event")
+		}
+		if evt.Type == "message_stop" {
+			break
 		}
 		switch evt.Type {
 		case "message_start":
@@ -669,9 +652,6 @@ func (p *OpenAIProvider) consumeAnthropicSSE(r io.Reader, h *asyncRequestHandle)
 				inputTokens = evt.Usage.InputTokens
 			}
 		}
-	}
-	if err := scanner.Err(); err != nil {
-		return Receipt{Status: "FAILED", Stderr: fmt.Sprintf("read anthropic stream: %v", err), ExitCode: 1, Streamed: true}
 	}
 	return Receipt{
 		Status:        "COMPLETED",
@@ -747,123 +727,61 @@ func (p *OpenAIProvider) startOpenAIRequest(ctx context.Context, spec Spec, effR
 	}
 
 	h := newAsyncRequestHandleWithPolicy(p.name, cancel, policyReport)
-	client := p.clientForTimeout(spec.Timeout)
-
-	go func() {
-		resp, err := client.Do(req)
-		if err != nil {
-			rc := Receipt{Status: "FAILED", Stderr: err.Error(), ExitCode: 1}
-			p.applyEffortTelemetry(&rc, effRes)
-			if errors.Is(reqCtx.Err(), context.Canceled) {
-				rc.Status = "CANCELLED"
-				rc.ExitCode = -1
-				h.complete(rc, context.Canceled)
-				return
-			}
-			if errors.Is(reqCtx.Err(), context.DeadlineExceeded) {
-				rc.Status = "TIMEOUT"
-				rc.ExitCode = -1
-				h.complete(rc, reqCtx.Err())
-				return
-			}
-			h.complete(rc, fmt.Errorf("chat request failed: %w", err))
-			return
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode != http.StatusOK {
-			respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-			bodyStr := string(respBody)
-			fullErr := fmt.Sprintf("%s returned status %d: %s", p.name, resp.StatusCode, bodyStr)
-
-			if resp.StatusCode == http.StatusBadRequest {
-				lowerBody := strings.ToLower(bodyStr)
-				if strings.Contains(lowerBody, "unsupported ide tool") || strings.Contains(lowerBody, "protocol mismatch") {
-					fullErr += " (hint: upstream returned HTTP 400 protocol/tool mismatch on the chat-completions surface; verify the provider protocol or use a native CLI adapter / compatible chat-completions model)"
-				}
-			}
-			rc := Receipt{Status: "FAILED", Stderr: fullErr, ExitCode: 1}
-			p.applyEffortTelemetry(&rc, effRes)
-			h.complete(rc, nil)
-			return
-		}
-
-		useSSE := strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")
-		br := bufio.NewReader(resp.Body)
-		if !useSSE && spec.Stream && !isJSONStreamStart(br) {
-			useSSE = true
-		}
-		if useSSE {
-			rc := p.consumeOpenAISSE(br, h)
-			p.applyEffortTelemetry(&rc, effRes)
-			h.complete(rc, nil)
-			return
-		}
-
-		var chatResp struct {
-			Model   string `json:"model"`
-			Choices []struct {
-				Message struct {
-					Content          string `json:"content"`
-					ReasoningContent string `json:"reasoning_content"`
-				} `json:"message"`
-			} `json:"choices"`
-			Usage *struct {
-				PromptTokens     int `json:"prompt_tokens"`
-				CompletionTokens int `json:"completion_tokens"`
-				TotalTokens      int `json:"total_tokens"`
-			} `json:"usage,omitempty"`
-			Error *struct {
-				Message string `json:"message"`
-			} `json:"error,omitempty"`
-		}
-
-		if err := json.NewDecoder(br).Decode(&chatResp); err != nil {
-			rc := Receipt{Status: "FAILED", Stderr: fmt.Sprintf("decode chat response: %v", err), ExitCode: 1}
-			p.applyEffortTelemetry(&rc, effRes)
-			h.complete(rc, nil)
-			return
-		}
-		if chatResp.Error != nil {
-			rc := Receipt{Status: "FAILED", Stderr: fmt.Sprintf("chat api error: %s", chatResp.Error.Message), ExitCode: 1}
-			p.applyEffortTelemetry(&rc, effRes)
-			h.complete(rc, nil)
-			return
-		}
-		if len(chatResp.Choices) == 0 {
-			rc := Receipt{Status: "FAILED", Stderr: "no choices in chat response", ExitCode: 1}
-			p.applyEffortTelemetry(&rc, effRes)
-			h.complete(rc, nil)
-			return
-		}
-
-		content := chatResp.Choices[0].Message.Content
-		if content == "" {
-			content = chatResp.Choices[0].Message.ReasoningContent
-		}
-		h.streamBuf.WriteString(content)
-		modelResolved := chatResp.Model
-		var inputTokens, outputTokens, totalTokens int
-		if chatResp.Usage != nil {
-			inputTokens = chatResp.Usage.PromptTokens
-			outputTokens = chatResp.Usage.CompletionTokens
-			totalTokens = chatResp.Usage.TotalTokens
-		}
-
-		rc := Receipt{
-			Status:        "COMPLETED",
-			Stdout:        content,
-			ExitCode:      0,
-			ModelResolved: modelResolved,
-			InputTokens:   inputTokens,
-			OutputTokens:  outputTokens,
-			TotalTokens:   totalTokens,
-		}
-		p.applyEffortTelemetry(&rc, effRes)
-		h.complete(rc, nil)
-	}()
-
+	go p.runHTTP(req, spec, h, effRes, "chat")
 	return h, nil
+}
+
+func decodeOpenAIResponse(br io.Reader, h *asyncRequestHandle) Receipt {
+	var chatResp struct {
+		Model   string `json:"model"`
+		Choices []struct {
+			Message struct {
+				Content          string `json:"content"`
+				ReasoningContent string `json:"reasoning_content"`
+			} `json:"message"`
+		} `json:"choices"`
+		Usage *struct {
+			PromptTokens     int `json:"prompt_tokens"`
+			CompletionTokens int `json:"completion_tokens"`
+			TotalTokens      int `json:"total_tokens"`
+		} `json:"usage,omitempty"`
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error,omitempty"`
+	}
+
+	if err := json.NewDecoder(br).Decode(&chatResp); err != nil {
+		return Receipt{Status: "FAILED", Stderr: fmt.Sprintf("decode chat response: %v", err), ExitCode: 1}
+	}
+	if chatResp.Error != nil {
+		return Receipt{Status: "FAILED", Stderr: fmt.Sprintf("chat api error: %s", chatResp.Error.Message), ExitCode: 1}
+	}
+	if len(chatResp.Choices) == 0 {
+		return Receipt{Status: "FAILED", Stderr: "no choices in chat response", ExitCode: 1}
+	}
+
+	content := chatResp.Choices[0].Message.Content
+	if strings.TrimSpace(content) == "" {
+		content = chatResp.Choices[0].Message.ReasoningContent
+	}
+	h.streamBuf.WriteString(content)
+	modelResolved := chatResp.Model
+	var inputTokens, outputTokens, totalTokens int
+	if chatResp.Usage != nil {
+		inputTokens = chatResp.Usage.PromptTokens
+		outputTokens = chatResp.Usage.CompletionTokens
+		totalTokens = chatResp.Usage.TotalTokens
+	}
+
+	return Receipt{
+		Status:        "COMPLETED",
+		Stdout:        content,
+		ExitCode:      0,
+		ModelResolved: modelResolved,
+		InputTokens:   inputTokens,
+		OutputTokens:  outputTokens,
+		TotalTokens:   totalTokens,
+	}
 }
 
 func (p *OpenAIProvider) consumeOpenAISSE(r io.Reader, h *asyncRequestHandle) Receipt {
@@ -877,19 +795,16 @@ func (p *OpenAIProvider) consumeOpenAISSE(r io.Reader, h *asyncRequestHandle) Re
 		outputTokens  int
 		totalTokens   int
 	)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if !strings.HasPrefix(line, "data:") {
-			continue
-		}
-		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if payload == "" {
-			continue
+	for {
+		payload, err := nextSSEData(scanner, "[DONE]")
+		if err != nil {
+			return streamFailure(err.Error())
 		}
 		if payload == "[DONE]" {
 			break
 		}
 		var chunk struct {
+			Type    string `json:"type"`
 			Model   string `json:"model"`
 			Choices []struct {
 				Delta struct {
@@ -909,8 +824,11 @@ func (p *OpenAIProvider) consumeOpenAISSE(r io.Reader, h *asyncRequestHandle) Re
 		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
 			return Receipt{Status: "FAILED", Stderr: fmt.Sprintf("decode chat stream chunk: %v", err), ExitCode: 1, Streamed: true}
 		}
-		if chunk.Error != nil && chunk.Error.Message != "" {
-			return Receipt{Status: "FAILED", Stderr: fmt.Sprintf("chat stream error: %s", chunk.Error.Message), ExitCode: 1, Streamed: true}
+		if chunk.Error != nil {
+			return streamFailure("chat stream error: " + chunk.Error.Message)
+		}
+		if chunk.Type == "error" {
+			return streamFailure("chat stream error event")
 		}
 		if chunk.Model != "" {
 			modelResolved = chunk.Model
@@ -930,9 +848,6 @@ func (p *OpenAIProvider) consumeOpenAISSE(r io.Reader, h *asyncRequestHandle) Re
 				h.streamBuf.WriteString(delta)
 			}
 		}
-	}
-	if err := scanner.Err(); err != nil {
-		return Receipt{Status: "FAILED", Stderr: fmt.Sprintf("read chat stream: %v", err), ExitCode: 1, Streamed: true}
 	}
 	return Receipt{
 		Status:        "COMPLETED",

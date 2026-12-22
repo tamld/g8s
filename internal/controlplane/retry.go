@@ -552,6 +552,15 @@ func (s *Store) ResubmitTask(ctx context.Context, origTaskID string, opts Resubm
 		}
 	}
 
+	// A policy can run a hook, so it is checked before the transaction opens.
+	retryPayload, err := json.Marshal(payloadMap)
+	if err != nil {
+		return "", fmt.Errorf("marshal retry payload for policy: %w", err)
+	}
+	if err := admit(ctx, "resubmit", newReq, retryPayload); err != nil {
+		return "", err
+	}
+
 	// ---- Atomic retry transaction (A-9/C-14, #986) ----
 	// Descendant counting, idempotency resolution, budget accounting, and the
 	// task insert share one BEGIN IMMEDIATE transaction (the Store DSN opens

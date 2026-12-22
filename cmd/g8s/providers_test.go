@@ -27,10 +27,15 @@ func captureStdoutWithPterm(t *testing.T, fn func()) string {
 		pterm.SetDefaultOutput(oldStdout)
 	}()
 
+	// Read while fn runs: output larger than the pipe buffer would block it.
+	captured := make(chan string, 1)
+	go func() {
+		out, _ := io.ReadAll(r)
+		captured <- string(out)
+	}()
 	fn()
 	_ = w.Close()
-	out, _ := io.ReadAll(r)
-	return string(out)
+	return <-captured
 }
 
 func TestRunProviders_TextTable(t *testing.T) {

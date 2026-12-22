@@ -24,9 +24,9 @@ fi
 list_go_files_in_dir() {
     local dir="$1"
     if [ -x "$G8S_BIN" ]; then
-        "$G8S_BIN" search --files -g "*.go" -g "!*_test.go" -g "!reference/**" "$dir" 2>/dev/null || true
+        "$G8S_BIN" search --files -g "*.go" -g "!*_test.go" -g "!reference/**" "$dir" 2>/dev/null | tr '\\' / || true
     elif command -v rg >/dev/null 2>&1; then
-        rg --files -g "*.go" -g "!*_test.go" -g "!reference/**" "$dir" 2>/dev/null || true
+        rg --files -g "*.go" -g "!*_test.go" -g "!reference/**" "$dir" 2>/dev/null | tr '\\' / || true
     else
         find "$dir" -name "*.go" ! -name "*_test.go" ! -path "*/reference/*" ! -path "*/.git/*" 2>/dev/null || true
     fi
@@ -35,9 +35,9 @@ list_go_files_in_dir() {
 list_md_files_in_dir() {
     local dir="$1"
     if [ -x "$G8S_BIN" ]; then
-        "$G8S_BIN" search --files -g "*.md" -g "!reference/**" "$dir" 2>/dev/null || true
+        "$G8S_BIN" search --files -g "*.md" -g "!reference/**" "$dir" 2>/dev/null | tr '\\' / || true
     elif command -v rg >/dev/null 2>&1; then
-        rg --files -g "*.md" -g "!reference/**" "$dir" 2>/dev/null || true
+        rg --files -g "*.md" -g "!reference/**" "$dir" 2>/dev/null | tr '\\' / || true
     else
         find "$dir" -name "*.md" ! -path "*/reference/*" ! -path "*/.git/*" 2>/dev/null || true
     fi

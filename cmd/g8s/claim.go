@@ -167,12 +167,7 @@ func firstLine(s string) string {
 // falling back to the public 9router loopback defaults (two-layer rule:
 // private topology lives only in the untracked operator config).
 func resolveAPICallEntry(providerName, model string) (config.ProviderEntry, error) {
-	providersPath := os.Getenv("G8S_PROVIDERS")
-	if providersPath == "" {
-		if home, _ := os.UserHomeDir(); home != "" {
-			providersPath = filepath.Join(home, ".config", "g8s", "providers.json")
-		}
-	}
+	providersPath := config.ProvidersPath()
 	if providersPath != "" {
 		if _, statErr := os.Stat(providersPath); statErr == nil {
 			if cfgFile, loadErr := config.Load(providersPath); loadErr == nil && cfgFile != nil {

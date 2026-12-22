@@ -383,6 +383,9 @@ func (c *CodexProvider) Spawn(ctx context.Context, spec Spec) (Handle, error) {
 	c.mu.RUnlock()
 
 	args := []string{"exec"}
+	if effort := spec.cliEffort(c.Name()); effort != "" {
+		args = append(args, "-c", `model_reasoning_effort="`+effort+`"`)
+	}
 	if strings.EqualFold(strings.TrimSpace(spec.Permission), "read_only") {
 		args = append(args, "--sandbox", "read-only")
 	}

@@ -261,6 +261,7 @@ func executeResubmit(ctx context.Context, args []string, stdout, stderr io.Write
 	newTaskID, err := store.ResubmitTask(ctx, taskID, opts)
 	if err != nil {
 		env := cli.NewErrorEnvelope("resubmit", "", *traceID, cli.CodeDenied, err.Error(), "Task resubmission refused by control plane", "")
+		markRefusal(&env, err)
 		if stderr != nil {
 			_ = cli.WriteResponse(stderr, env, *jsonl)
 		}

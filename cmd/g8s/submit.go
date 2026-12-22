@@ -22,6 +22,7 @@ import (
 	"github.com/tamld/g8s/internal/dispatch"
 	"github.com/tamld/g8s/internal/harness"
 	"github.com/tamld/g8s/internal/lane"
+	"github.com/tamld/g8s/internal/policy"
 	"github.com/tamld/g8s/internal/premise"
 	"github.com/tamld/g8s/internal/receipt"
 	"github.com/tamld/g8s/internal/routing"
@@ -49,6 +50,9 @@ func runSubmit(args []string) {
 	allowDegradedSandbox := fs.Bool("allow-degraded-sandbox", false, "explicit operator opt-in (issue #971 WP1): let this task run below kernel_enforced containment when the host lacks a sandbox backend — the attempt envelope records sandbox_degraded instead of being refused (E_SANDBOX_DEGRADED_NOT_ALLOWED); relevant to workspace_write")
 	toolPolicy := fs.String("tool-policy", "", "model tool policy (default|none)")
 	timeout := fs.String("timeout", "30s", "execution window for the worker (e.g. 900s, 15m; bare integer is treated as seconds)")
+	policyFlag := fs.String("policy", "", "extra policy file; it is checked in addition to G8S_POLICY and the policy_file setting")
+	authorModel := fs.String("author-model", "", "model that produced the work this task reviews")
+	authorFamily := fs.String("author-family", "", "vendor family that produced the work this task reviews")
 	receiptID := fs.String("receipt-id", "", "write receipt ID (required for workspace_write)")
 	parentTaskID := fs.String("parent-task-id", "", "parent task ID for subtask lineage tracking")
 	skipPermissions := fs.Bool("skip-permissions", false, "bypass permission checks if permitted by profile")
@@ -342,13 +346,7 @@ func runSubmit(args []string) {
 
 	var routeDecision *routing.Decision
 	var manifest *config.File
-	providersPath := os.Getenv("G8S_PROVIDERS")
-	if providersPath == "" {
-		home, _ := os.UserHomeDir()
-		if home != "" {
-			providersPath = filepath.Join(home, ".config", "g8s", "providers.json")
-		}
-	}
+	providersPath := config.ProvidersPath()
 	if providersPath != "" {
 		if _, statErr := os.Stat(providersPath); statErr == nil {
 			cfgFile, loadErr := config.Load(providersPath)
@@ -853,6 +851,12 @@ func runSubmit(args []string) {
 	if conformanceOverride != nil {
 		payloadMap["conformance_override"] = conformanceOverride
 	}
+	if *authorModel != "" {
+		payloadMap["author_model"] = *authorModel
+	}
+	if *authorFamily != "" {
+		payloadMap["author_family"] = *authorFamily
+	}
 	payload, err := json.Marshal(payloadMap)
 	if err != nil {
 		exitRuntime("submit", "", *traceID, cli.CodeRuntime, err, "Failed to serialize task payload", *jsonl)
@@ -896,7 +900,7 @@ func runSubmit(args []string) {
 		parentIDPtr = parentTaskID
 	}
 
-	task, err := store.SubmitTask(context.Background(), controlplane.SubmitTaskRequest{
+	task, err := store.SubmitTask(policy.WithFile(context.Background(), *policyFlag), controlplane.SubmitTaskRequest{
 		IdempotencyKey: *key,
 		ParentTaskID:   parentIDPtr,
 		Priority:       *priority,
@@ -909,7 +913,7 @@ func runSubmit(args []string) {
 		AddDirs:        dirs,
 	})
 	if err != nil {
-		exitRuntime("submit", "", *traceID, cli.CodeRuntime, err, "Failed to submit task", *jsonl)
+		exitSubmitError("submit", *traceID, err, "Failed to submit task", *jsonl)
 	}
 	if premiseResult != nil && premiseResult.Overridden {
 		if logErr := recordPremiseOverride(context.Background(), store, task.TaskID, *actor, premiseResult, *overrideReason); logErr != nil {

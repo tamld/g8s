@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -78,7 +79,7 @@ type taskRequest struct {
 	AddDirs     []string `json:"add_dirs"`
 	NoSandbox   bool     `json:"no_sandbox"`
 	SkipPermiss bool     `json:"skip_permissions"`
-	// Effort is the reasoning-effort level passed to the worker CLI via --effort.
+	// Effort is the submit-time level selected for the worker CLI.
 	Effort string `json:"effort,omitempty"`
 
 	EffortClass        string `json:"effort_class,omitempty"`
@@ -101,6 +102,7 @@ type taskRequest struct {
 	// ToolPolicy configures model tool use ("" | "default" | "none") (#616/#635/#653).
 	ToolPolicy            string `json:"tool_policy,omitempty"`
 	ToolPolicyEvidenceLog string `json:"-"`
+	workerContext         *workerContextEvidence
 
 	// AllowWorkerCommit opts in to harness-side git commit proxy (#822 option 3).
 	AllowWorkerCommit bool `json:"allow_worker_commit,omitempty"`
@@ -198,8 +200,17 @@ func WithCommandResolver(fn func(prompt, model, timeout string) ([]string, bool)
 // by provider name; a returned error fails the attempt (no silent fallback
 // to the default argv), while a nil error with empty argv falls through to
 // the dispatch-contract default.
-func WithProviderCommandResolver(fn func(prompt, provider, model, timeout string) ([]string, error)) Option {
-	return func(s *Supervisor) { s.providerResolver = fn }
+func WithProviderCommandResolver[F providerResolver | func(string, string, string, string) ([]string, error)](fn F) Option {
+	return func(s *Supervisor) {
+		switch resolve := any(fn).(type) {
+		case providerResolver:
+			s.providerResolver = resolve
+		case func(string, string, string, string) ([]string, error):
+			s.providerResolver = func(prompt, provider, model, timeout string, _ ...*cliInvocation) ([]string, error) {
+				return resolve(prompt, provider, model, timeout)
+			}
+		}
+	}
 }
 
 // WorktreeIsolator hands workspace_write attempts a private worktree
@@ -259,25 +270,6 @@ func WithAllowDegradedSandbox(allow bool) Option {
 	return func(s *Supervisor) { s.allowDegradedSandbox = allow }
 }
 
-// SubstituteTemplate replaces {prompt}, {model} and {timeout} placeholders
-// verbatim in an operator-defined invocation template (DELTA-10 R6).
-func SubstituteTemplate(tmpl []string, prompt, model, timeout string) []string {
-	out := make([]string, len(tmpl))
-	for i, part := range tmpl {
-		switch part {
-		case "{prompt}":
-			out[i] = prompt
-		case "{model}":
-			out[i] = model
-		case "{timeout}":
-			out[i] = timeout
-		default:
-			out[i] = part
-		}
-	}
-	return out
-}
-
 // ProviderResolverOptions configures template resolution for providers and models.
 type ProviderResolverOptions struct {
 	ProviderTemplates     map[string][]string
@@ -287,11 +279,15 @@ type ProviderResolverOptions struct {
 }
 
 // NewProviderCommandResolver builds a command resolver implementing DELTA-10 resolution order.
-func NewProviderCommandResolver(opts ProviderResolverOptions) func(prompt, provider, model, timeout string) ([]string, error) {
-	return func(prompt, provider, model, timeout string) ([]string, error) {
+func NewProviderCommandResolver(opts ProviderResolverOptions) providerResolver {
+	return func(prompt, provider, model, timeout string, invocation ...*cliInvocation) ([]string, error) {
+		cli := &cliInvocation{}
+		if len(invocation) != 0 && invocation[0] != nil {
+			cli = invocation[0]
+		}
 		if provider == "" {
 			if tmpl, ok := opts.ModelTemplates[model]; ok {
-				return SubstituteTemplate(tmpl, prompt, model, timeout), nil
+				return cli.expand(tmpl, prompt, model, timeout), nil
 			}
 			return nil, nil // miss -> fallback to default agy argv
 		}
@@ -302,16 +298,11 @@ func NewProviderCommandResolver(opts ProviderResolverOptions) func(prompt, provi
 		}
 
 		if tmpl, ok := opts.ProviderTemplates[provider]; ok {
-			return SubstituteTemplate(tmpl, prompt, model, timeout), nil
+			return cli.expand(tmpl, prompt, model, timeout), nil
 		}
 
-		for _, name := range opts.PlatformDispatchNames {
-			if name == provider {
-				if defArgv, ok := resolveDefaultCLITemplate(provider, prompt, model, timeout); ok {
-					return defArgv, nil
-				}
-				return nil, nil // miss -> fallback to default agy argv
-			}
+		if slices.Contains(opts.PlatformDispatchNames, provider) {
+			return cli.resolveDefaultCLITemplate(provider, prompt, model, timeout), nil
 		}
 
 		// Not found among platform_dispatch entries
@@ -348,7 +339,7 @@ type Supervisor struct {
 	// providerResolver is the provider-aware resolver seam (DELTA-10 R6).
 	// When set it wins over commandResolver and receives the task's
 	// provider; errors fail the attempt instead of falling back silently.
-	providerResolver func(prompt, provider, model, timeout string) ([]string, error)
+	providerResolver providerResolver
 
 	// isolator hands workspace_write attempts a private worktree directory
 	// so concurrent code-writing attempts in one worker process cannot
@@ -435,6 +426,7 @@ type workerResult struct {
 	Status                  string                          `json:"status"`
 	Reason                  string                          `json:"reason,omitempty"`
 	Summary                 string                          `json:"summary,omitempty"`
+	IgnoredWrites           *pathSummary                    `json:"ignored_paths_written,omitempty"`
 	Response                string                          `json:"response,omitempty"`
 	ContractViolation       json.RawMessage                 `json:"contract_violation,omitempty"`
 	Usage                   *agyUsage                       `json:"usage,omitempty"`
@@ -686,8 +678,9 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 	defer errFile.Close()
 
 	var resolvedArgv []string
+	cli := newCLIInvocation(resolvedTaskProvider, req)
 	if s.providerResolver != nil {
-		templateArgv, err := s.providerResolver(req.Prompt, req.Provider, req.Model, req.Timeout)
+		templateArgv, err := s.providerResolver(req.Prompt, req.Provider, req.Model, req.Timeout, cli)
 		if err != nil {
 			outFile.Close()
 			errFile.Close()
@@ -736,6 +729,14 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 	var releaseWorktree func(keep bool)
 	var isolatedWorktreeDir string
 	ephemeralReadOnly := needsEphemeralReadOnlyWorktree(req, resolvedTaskProvider.Name)
+	var contextPack *config.WorkerContext
+	if req.Permission == "read_only" || req.Permission == "supplied_text" {
+		contextPack = resolvedTaskProvider.WorkerContext
+		if contextPack != nil {
+			// The pack needs a worktree to edit, also for providers that do not require one.
+			ephemeralReadOnly = true
+		}
+	}
 	useWorktreeIsolation := req.Permission == "workspace_write" || ephemeralReadOnly
 	if useWorktreeIsolation {
 		if err := cleanupFailedWorktree(filepath.Dir(runDir)); err != nil {
@@ -801,8 +802,9 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 			// hot-loop the same refusal.
 			if ephemeralReadOnly {
 				if rerr := s.cp.RefuseClaim(ctx, task.TaskID, opts.WorkerID, token, "E_WORKER_CWD_NOT_GIT_REPO", errMsg, claimRefusalDeferSeconds); rerr != nil && !errors.Is(rerr, controlplane.ErrClaimNotHeld) {
-					// Unexpected release failure: keep #656 lease hygiene by
-					// falling back to the terminal fail-closed path.
+					// Refusal limit reached (#1071) or unexpected release
+					// failure: keep #656 lease hygiene by falling back to the
+					// terminal fail-closed path.
 					return consumeIsolationFailure()
 				}
 				return nil, fmt.Errorf("%w: %s", ErrWorkerCwdNotGitRepo, errMsg)
@@ -892,6 +894,33 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 			releaseWorktree(keepWorktree)
 		}()
 	}
+	if ephemeralReadOnly && contextPack != nil {
+		evidence, err := applyWorkerContext(isolatedWorktreeDir, contextPack)
+		if err != nil {
+			outWriter.Close()
+			errWriter.Close()
+			outFile.Close()
+			errFile.Close()
+			status, code := "worker_context_setup_failed", "E_WORKER_CONTEXT_SETUP_FAILED"
+			if errors.Is(err, errWorkerContextCharterMissing) {
+				status, code = "worker_context_charter_missing", "E_WORKER_CONTEXT_CHARTER_MISSING"
+			}
+			detail := dispatch.SanitizeOutput(err.Error())
+			if !s.cp.StartTaskContext(ctx, task.TaskID, opts.WorkerID, token) {
+				return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
+			}
+			if _, ferr := s.finishAttempt(task.TaskID, opts.WorkerID, token, controlplane.FinishAttemptParams{
+				Result: mustJSON(map[string]any{
+					"ok": false, "status": status, "code": code, "error": detail, "reason": detail,
+				}),
+				Success: false, Retryable: false, Err: detail,
+			}); ferr != nil {
+				return nil, ferr
+			}
+			return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
+		}
+		req.workerContext = evidence
+	}
 
 	marker := attemptMarker(task.TaskID, task.Attempts)
 	startTime := s.clock()
@@ -910,8 +939,12 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 	}
 	childArgv := sanitizeReadOnlyCLIArgv(resolvedArgv, resolvedTaskProvider.Name, req.Permission)
 	if len(childArgv) == 0 {
-		childArgv = s.buildArgv(req, promptPath, resultPath)
+		fallback := req
+		fallback.Effort = cli.effort
+		childArgv = s.buildArgv(fallback, promptPath, resultPath)
+		cli.passed = cli.effort != "" || cli.baked
 	}
+	cli.recordEffort(&req)
 	if req.ResultMode != "stdout" {
 		if self, exeErr := os.Executable(); exeErr == nil {
 			wrapped := make([]string, 0, len(childArgv)+5)
@@ -986,6 +1019,7 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 			"reason": firstNonEmpty(errMsg, "E_WORKER_SPAWN: worker spawn failed"),
 			"error":  firstNonEmpty(errMsg, "worker spawn failed"),
 		}
+		req.workerContext.attach(resMap)
 		var policyRej *sandbox.PolicyRejectionError
 		if errors.As(spawnErr, &policyRej) {
 			retryable = false

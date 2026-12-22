@@ -217,6 +217,8 @@ func main() {
 		runMigrate(os.Args[2:])
 	case "converge":
 		runConverge(os.Args[2:])
+	case "swarm":
+		runSwarm(os.Args[2:])
 	case "sleep":
 		runSleep(os.Args[2:])
 	case "wake":
@@ -239,6 +241,8 @@ func main() {
 		runLesson(os.Args[2:])
 	case "feedback":
 		runFeedback(os.Args[2:])
+	case "quota":
+		runQuota(os.Args[2:])
 	case "ladder":
 		runLadder(os.Args[2:])
 	case "fleet":
@@ -376,13 +380,7 @@ func runProviders(args []string) {
 
 	reg := provider.NewRegistry()
 
-	providersPath := os.Getenv("G8S_PROVIDERS")
-	if providersPath == "" {
-		home, _ := os.UserHomeDir()
-		if home != "" {
-			providersPath = filepath.Join(home, ".config", "g8s", "providers.json")
-		}
-	}
+	providersPath := config.ProvidersPath()
 	if providersPath != "" {
 		if _, statErr := os.Stat(providersPath); statErr == nil {
 			if cfgFile, loadErr := config.Load(providersPath); loadErr == nil && cfgFile != nil {
@@ -432,13 +430,7 @@ func runProvidersDiscover(args []string) {
 		exitUsage("providers", "discover", *traceID, err.Error(), "usage: g8s providers discover [--provider <name>] [--json]", *jsonl)
 	}
 
-	providersPath := os.Getenv("G8S_PROVIDERS")
-	if providersPath == "" {
-		home, _ := os.UserHomeDir()
-		if home != "" {
-			providersPath = filepath.Join(home, ".config", "g8s", "providers.json")
-		}
-	}
+	providersPath := config.ProvidersPath()
 	var cfgFile *config.File
 	if providersPath != "" {
 		if _, statErr := os.Stat(providersPath); statErr == nil {
@@ -604,12 +596,7 @@ func runMCPServer(args []string) {
 	defer receipts.Close()
 
 	registry := provider.NewPoolRegistry(provider.DefaultConfigs(), nil, nil)
-	providersPath := os.Getenv("G8S_PROVIDERS")
-	if providersPath == "" {
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			providersPath = filepath.Join(home, ".config", "g8s", "providers.json")
-		}
-	}
+	providersPath := config.ProvidersPath()
 	if providersPath != "" {
 		if _, statErr := os.Stat(providersPath); statErr == nil {
 			_ = registry.LoadProvidersJSON(providersPath)

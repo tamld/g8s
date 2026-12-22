@@ -22,9 +22,9 @@ G8S_BIN="${REPO_ROOT}/bin/g8s"
 list_non_test_go_files() {
     local target="$1"
     if [ -x "$G8S_BIN" ]; then
-        "$G8S_BIN" search --files -g "*.go" -g "!*_test.go" -g "!reference/**" "$target" 2>/dev/null || true
+        "$G8S_BIN" search --files -g "*.go" -g "!*_test.go" -g "!reference/**" "$target" 2>/dev/null | tr '\\' / || true
     elif command -v rg >/dev/null 2>&1; then
-        rg --files -g "*.go" -g "!*_test.go" -g "!reference/**" "$target" 2>/dev/null || true
+        rg --files -g "*.go" -g "!*_test.go" -g "!reference/**" "$target" 2>/dev/null | tr '\\' / || true
     else
         find "$target" -name "*.go" ! -name "*_test.go" ! -path "*/reference/*" ! -path "*/.git/*" 2>/dev/null || true
     fi

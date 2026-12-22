@@ -655,6 +655,13 @@ func runOrchestrate(args []string) {
 			if chdirErr := os.Chdir(gate.WorktreePath); chdirErr != nil {
 				fatalAfterGate("session-gate", cli.CodeIO, chdirErr)
 			}
+			// Runs before finishGate: Windows cannot remove a worktree that is
+			// the current directory of a process.
+			defer func(dir string) {
+				if err := os.Chdir(dir); err != nil {
+					fmt.Fprintln(os.Stderr, "orchestrate: leave session worktree:", err)
+				}
+			}(cwd)
 			if cwd, err = os.Getwd(); err != nil {
 				fatalAfterGate("session-gate", cli.CodeIO, err)
 			}
