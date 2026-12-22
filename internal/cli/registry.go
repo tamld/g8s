@@ -93,6 +93,7 @@ func CanonicalCommandContracts() []CommandContract {
 		{Name: "coordinator", Stratum: "S2", EnvelopeKinds: []string{"coordinator_intake", "coordinator_mastery", "coordinator_mesh"}, Description: "Coordinator Cognitive Intake, Root-Core Deconstruction, Domain Mastery Scorecard & Multi-Node Mesh (g8s coordinator intake|mastery|mesh)"},
 		{Name: "scorecard", Stratum: "S2/O-Plane", EnvelopeKinds: []string{"scorecard_5axis"}, Description: "DELTA-45 5-Axis Cross-Evaluation & Kaizen Engine (g8s scorecard status|audit|kaizen)"},
 		{Name: "outcome", Stratum: "S2", EnvelopeKinds: []string{"outcome_record", "outcome_list", "outcome_floors", "outcome_attribute", "outcome_lint"}, Description: "Record verified outcomes, compare packet and model failures, and lint prompts"},
+		{Name: "s0", Stratum: "S0", EnvelopeKinds: []string{"s0_keygen", "s0_approve"}, Description: "Create the human S0 key and sign approvals for trusted files; needs a human at a terminal (g8s s0 keygen|approve)"},
 		{Name: "gates", Stratum: "S2/O-Plane", EnvelopeKinds: []string{"ci_gate_history_record", "ci_gate_history_list"}, Description: "Ingest and list CI workflow run history for reflex scorecard (g8s gates record|list)"},
 		{Name: "audit", Stratum: "S2/O-Plane", EnvelopeKinds: []string{"audit_log"}, Description: "Query transactional enterprise access-audit log (#441: g8s audit list [--actor] [--action])"},
 		{Name: "version", Stratum: "S0/S1/S2/S3", EnvelopeKinds: []string{"version"}, Description: "Show application version"},

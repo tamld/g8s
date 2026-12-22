@@ -263,6 +263,8 @@ func main() {
 		runCoordinator(os.Args[2:])
 	case "scorecard":
 		runScorecard(os.Args[2:])
+	case "s0":
+		runS0(os.Args[2:])
 	case "outcome":
 		runOutcome(os.Args[2:])
 	case "gates":

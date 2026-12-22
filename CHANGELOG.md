@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`g8s s0 keygen` and `g8s s0 approve`** create the human key for trusted files and sign approvals with it (#1116). The key is encrypted with a passphrase, and both commands need a person at a terminal. `g8s deliver --s0-request` writes what is to be signed. A key made with the older manual snippet has no passphrase and must be rotated.
+
 ## [0.28.0] - 2026-12-23
 
 0.27.2 was tagged on a commit outside `main`, so the release gate stopped it and no files were published. Its changes ship here for the first time.

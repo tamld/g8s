@@ -1544,6 +1544,25 @@ A `fail` needs at least one comma-separated field name in `--missed` or `--wrong
 
 ---
 
+### 55. `g8s s0`
+
+Create the human key that approves changes to trusted files, and sign approvals with it. Both commands stop unless a person runs them in an interactive terminal.
+
+```sh
+g8s s0 keygen
+g8s deliver "$TASK_ID" --s0-request request.json
+g8s s0 approve --request request.json --approved-by "Your name" --out approval.json --ttl 1h
+g8s deliver "$TASK_ID" --s0-approval approval.json
+```
+
+`keygen` asks for a passphrase of at least 12 characters and writes `s0-human.key`, encrypted with it, and `s0-human.pub` to the state directory. It never replaces existing files.
+
+`deliver --s0-request` writes the exact files and digests to a request and delivers nothing. The request grants nothing, so a coordinator may create it.
+
+`approve` checks that the files still match the request, prints the exact changes it is about to sign, and signs after you type `approve` and the passphrase. It records the approver as `human:<name>`. The approval works once and for at most 24 hours. See the [custody runbook](../security/s0-custody-runbook.md).
+
+---
+
 ## Standalone 1-Liner Installation
 
 Install or upgrade `g8s` directly via curl:
