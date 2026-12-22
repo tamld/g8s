@@ -46,11 +46,8 @@ type TriageRequest struct {
 	ContextPacket *g8scontext.ContextPacket `json:"context_packet,omitempty"`
 }
 
-// OutputQualityRequest carries the L3 post-run context (#253): after a
-// worker completes, Jev assesses whether the output is genuine evidence or
-// hallucination. This is the L3 deployment point in the distributed reflex
-// architecture — it closes the gap where a worker returns garbage that
-// passes structural validation but poisons downstream consumers.
+// OutputQualityRequest carries the L3 post-run excerpt and context. Jev
+// estimates how plausible the evidence looks, without checking its facts.
 type OutputQualityRequest struct {
 	TaskID        string `json:"task_id"`
 	OutputExcerpt string `json:"output_excerpt"` // first N chars of stdout (sanitized)
@@ -66,11 +63,12 @@ type OutputQualityRequest struct {
 
 // OutputQualityVerdict is the L3 policy decision.
 type OutputQualityVerdict struct {
-	Action         string  `json:"action"`  // "accept" | "reject" | "skip"
-	Quality        float64 `json:"quality"` // 0=garbage/hallucination, 5=high-quality evidence
-	Confidence     float64 `json:"confidence"`
-	Reason         string  `json:"reason"`
-	EpistemicClass string  `json:"epistemic_class,omitempty"`
+	Action         string   `json:"action"`                   // "accept" | "reject" | "not_assessed"
+	JevRiskScore   *float64 `json:"jev_risk_score,omitempty"` // 0=lowest apparent risk, 5=highest
+	Confidence     float64  `json:"confidence,omitempty"`
+	IsFallback     bool     `json:"is_fallback"`
+	Reason         string   `json:"reason"`
+	EpistemicClass string   `json:"epistemic_class,omitempty"`
 }
 
 // ReflexSignal represents pure perception telemetry emitted by a System 1 reflex sensor.
@@ -498,14 +496,24 @@ func newVerdict(signal ReflexSignal, action TriageAction, reason string) TriageV
 	}
 }
 
-// EmitOutputQualitySignal queries Jev (L3 post-run deployment point) to
-// assess whether the worker's output is genuine evidence or hallucination.
-// Returns a ReflexSignal where RiskScore maps to quality-inverted
-// (0=high-quality, 5=garbage) and BreachProb maps to fabrication likelihood.
+// A missing or null L3 score must remain distinct from a real score of zero.
+type l3Response struct {
+	Model   string `json:"model"`
+	Usage   Usage  `json:"usage"`
+	Answers struct {
+		Rating struct {
+			Score      *float64 `json:"score"`
+			Confidence float64  `json:"confidence"`
+		} `json:"output_quality"`
+		Authenticity *Answer `json:"output_authenticity"`
+	} `json:"answers"`
+}
+
+// EmitOutputQualitySignal maps Jev's L3 output_quality rating onto the shared
+// risk scale. The separate output_authenticity question estimates fabrication.
 func (g *ReflexGate) EmitOutputQualitySignal(ctx context.Context, req OutputQualityRequest) (ReflexSignal, error) {
-	activeKey := g.currentKey()
-	if activeKey == "" {
-		return g.deterministicFallbackSignal(TriageRequest{TaskID: req.TaskID}, "keyless offline fallback"), nil
+	if g.currentKey() == "" {
+		return fallbackSignal(0, 0, 0, "no Jev API key configured in environment or .env"), nil
 	}
 
 	state := map[string]any{
@@ -527,43 +535,38 @@ func (g *ReflexGate) EmitOutputQualitySignal(ctx context.Context, req OutputQual
 
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
-		return g.deterministicFallbackSignal(TriageRequest{TaskID: req.TaskID}, err.Error()), nil
+		return fallbackSignal(0, 0, 0, err.Error()), nil
 	}
 
 	start := time.Now()
 	resp, slot, err := g.postJevHTTPWithSlot(ctx, bodyBytes)
 	if err != nil {
-		return g.deterministicFallbackSignal(TriageRequest{TaskID: req.TaskID}, err.Error()), nil
+		return fallbackSignal(0, 0, 0, err.Error()), nil
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return g.deterministicFallbackSignal(TriageRequest{TaskID: req.TaskID}, fmt.Sprintf("HTTP %d from Jev", resp.StatusCode)), nil
+		return fallbackSignal(0, 0, 0, fmt.Sprintf("HTTP %d from Jev", resp.StatusCode)), nil
 	}
 
-	var jevResp JevResponse
+	var jevResp l3Response
 	if err := json.NewDecoder(resp.Body).Decode(&jevResp); err != nil {
-		return g.deterministicFallbackSignal(TriageRequest{TaskID: req.TaskID}, err.Error()), nil
+		return fallbackSignal(0, 0, 0, fmt.Sprintf("invalid Jev response: %v", err)), nil
 	}
 
-	qualityAns, hasQ := jevResp.Answers["output_quality"]
-	authAns, hasA := jevResp.Answers["output_authenticity"]
-	if !hasQ || !hasA {
-		return g.deterministicFallbackSignal(TriageRequest{TaskID: req.TaskID}, "Jev response missing output quality answers"), nil
+	rating := jevResp.Answers.Rating
+	authAns := jevResp.Answers.Authenticity
+	if rating.Score == nil || *rating.Score < 0 || *rating.Score > 5 || authAns == nil {
+		return fallbackSignal(0, 0, 0, "missing or invalid Jev L3 score or authenticity answer"), nil
 	}
 
-	// Quality-inverted: quality score 0=garbage → risk 5=critical.
-	riskScore := 5.0 - qualityAns.Score
-	conf := qualityAns.Confidence
-	if authAns.Confidence < conf {
-		conf = authAns.Confidence
-	}
+	conf := min(rating.Confidence, authAns.Confidence)
 	if conf <= 0 {
 		conf = 0.7 // #329 calibration: deterministic classifier default
 	}
 
 	sig := ReflexSignal{
-		RiskScore:      riskScore,
+		RiskScore:      5 - *rating.Score,
 		BreachProb:     authAns.Noul,
 		Confidence:     conf,
 		LatencyMs:      time.Since(start).Milliseconds(),
@@ -571,30 +574,37 @@ func (g *ReflexGate) EmitOutputQualitySignal(ctx context.Context, req OutputQual
 		KeyUsed:        MaskKey(g.keyAt(slot)),
 		KeySlot:        g.slotLabel(slot),
 		IsFallback:     false,
+		ModelResolved:  jevResp.Model,
+		InputTokens:    jevResp.Usage.InputTokens,
+		OutputTokens:   jevResp.Usage.OutputTokens,
 		EpistemicClass: string(sandbox.EpistemicEstimatedHeuristic),
 	}
-	if jevResp.Model != "" {
-		sig.ModelResolved = jevResp.Model
-	}
-	sig.InputTokens = jevResp.Usage.InputTokens
-	sig.OutputTokens = jevResp.Usage.OutputTokens
 	return sig, nil
 }
 
-// EvaluateOutputQuality applies the L3 policy to an output quality signal.
-// Policy: quality ≤ 1.5 (inverted risk ≥ 3.5) with confidence ≥ 0.6 →
-// reject. Otherwise accept (deterministic validation already passed —
-// uncertain quality defaults to accept, not reject).
+// EvaluateOutputQuality applies the L3 veto threshold in risk units.
 func EvaluateOutputQuality(signal ReflexSignal) OutputQualityVerdict {
-	quality := 5.0 - signal.RiskScore // invert back
-	th := defaultPromptsConfig().Thresholds
 	if signal.IsFallback {
-		return OutputQualityVerdict{Action: "skip", Quality: quality, Confidence: signal.Confidence, Reason: "deterministic fallback — no live assessment", EpistemicClass: string(sandbox.EpistemicEstimatedHeuristic)}
+		return OutputQualityVerdict{
+			Action:         "not_assessed",
+			IsFallback:     true,
+			Reason:         "live Jev assessment unavailable: " + signal.Reason,
+			EpistemicClass: string(sandbox.EpistemicEstimatedHeuristic),
+		}
 	}
-	if quality <= th.L3RejectMaxQuality && signal.Confidence >= th.L3RejectMinConfidence {
-		return OutputQualityVerdict{Action: "reject", Quality: quality, Confidence: signal.Confidence, Reason: fmt.Sprintf("output quality %.2f below threshold (hallucination suspected)", quality), EpistemicClass: string(sandbox.EpistemicEstimatedHeuristic)}
+	v := OutputQualityVerdict{
+		Action:         "accept",
+		JevRiskScore:   &signal.RiskScore,
+		Confidence:     signal.Confidence,
+		Reason:         "Jev L3 rejection threshold not met",
+		EpistemicClass: string(sandbox.EpistemicEstimatedHeuristic),
 	}
-	return OutputQualityVerdict{Action: "accept", Quality: quality, Confidence: signal.Confidence, Reason: fmt.Sprintf("output quality %.2f acceptable", quality), EpistemicClass: string(sandbox.EpistemicEstimatedHeuristic)}
+	th := defaultPromptsConfig().Thresholds
+	if signal.RiskScore >= 5-th.L3RejectMaxQuality && signal.Confidence >= th.L3RejectMinConfidence {
+		v.Action = "reject"
+		v.Reason = "Jev L3 risk and confidence reached the rejection threshold"
+	}
+	return v
 }
 
 // EvaluatePolicy implements the g8s Supervisor Policy Engine.

@@ -657,6 +657,37 @@ g8s reflex triage \
 
 ---
 
+### 24c. `g8s reflex verify`
+
+Checks the supplied output locally before asking Jev for a post-run (L3) risk estimate. An `accept` means the checks passed and Jev did not veto the result. It does not establish factual correctness.
+
+```sh
+g8s reflex verify --output '{"status":"ok","count":3}' \
+  --expect-contains '"status":"ok"' --expect-contains '"count":3'
+g8s reflex verify --output '{"count":3}' --expect-schema result.schema.json
+```
+
+Use `--output` or its alias `--summary`. The command rejects empty or whitespace-only output, unbalanced JSON delimiters in text starting with `{` or `[`, and unclosed backtick or tilde code fences. If any local check fails, the command returns without contacting Jev.
+
+| Flag | Effect |
+| :--- | :--- |
+| `--expect-contains <text>` | Require a literal, case-sensitive substring. Repeat to require every substring, including any spaces. |
+| `--expect-schema <file>` | Require one valid JSON value matching a local Draft 7 JSON Schema. Local fragment references work. External references are disabled. |
+| `--no-enrich` | Omit local context from the Jev request. The output itself is still sent if local checks pass and a key is available. |
+
+The default JSON envelope has kind `reflex_l3_verdict`. Read `data.action`, `data.reason`, and `data.is_fallback`. Use `--jsonl` for one line or `--json=false` for text.
+
+| Exit | Action | Meaning |
+| ---: | :--- | :--- |
+| 0 | `accept` | Local checks passed and the live risk estimate did not trigger rejection. |
+| 1 | `reject` | A local check failed or Jev's estimate triggered rejection. |
+| 2 | Usage error | Invalid flags or an unreadable or invalid schema. |
+| 3 | `not_assessed` | Local checks passed but Jev was unavailable. `is_fallback` is `true` and stderr repeats the reason, such as a missing `TYPESAFE_API_KEY` or a service error. |
+
+Only live verdicts report `data.jev_risk_score`, replacing `data.quality`. It ranges from **0** (lowest apparent risk) to **5** (highest). The value is 5 minus Jev's `output_quality` rating of how plausible and useful the excerpt looks. Jev separately estimates fabrication via `output_authenticity`. The policy rejects at risk 3.5 or higher with confidence at least 0.6. It uses the lower of the two answer confidences, defaulting to 0.7 if either is missing or zero.
+
+---
+
 ## Subcommands — Protocols & Security Introspection
 
 ### 25. `g8s providers`
