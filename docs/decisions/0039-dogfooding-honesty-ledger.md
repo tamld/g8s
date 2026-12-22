@@ -1,6 +1,6 @@
 # ADR-0039: Dogfooding honesty ledger
 
-Status: Accepted (operator-ratified batch)  
+Status: Accepted (operator-ratified batch); budget and window amended by [ADR-0044](0044-honesty-ledger-enforcement-epoch.md)  
 Date: 2026-11-07
 
 ## Context

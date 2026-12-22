@@ -85,17 +85,72 @@ func TestRenderLaneSplitSections(t *testing.T) {
 	}
 }
 
-func TestHonestyBudget(t *testing.T) {
+func TestEnforcementEpoch(t *testing.T) {
 	for _, tc := range []struct {
-		name           string
-		n, unknown     int
-		baseline, fail bool
+		name        string
+		n, unknown  int
+		landed      bool
+		fail, error bool
 	}{
-		{"empty", 0, 0, false, false},
-		{"small", 19, 19, false, false},
-		{"at budget", 20, 6, false, false},
-		{"over budget", 20, 7, false, true},
-		{"baseline", 200, 200, true, false},
+		{name: "epoch not landed"},
+		{name: "no landing yet", landed: true},
+		{name: "young epoch tolerates two", n: 2, unknown: 2, landed: true},
+		{name: "young epoch fails on the third", n: 3, unknown: 3, landed: true, fail: true},
+		{name: "at budget", n: 40, unknown: 4, landed: true},
+		{name: "over budget", n: 40, unknown: 5, landed: true, fail: true},
+		{name: "git failure", landed: true, error: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeGit := func(args ...string) (string, error) {
+				call := strings.Join(args, " ")
+				switch {
+				case tc.error:
+					return "", fmt.Errorf("Git unavailable")
+				case strings.HasPrefix(call, "cat-file"):
+					return "", fmt.Errorf("ADR not present")
+				case strings.Contains(call, "--diff-filter=A"):
+					if args[len(args)-1] != epochPath {
+						t.Fatalf("wrong anchor path: %s", call)
+					}
+					if tc.landed {
+						return "readded-sha\nepoch-sha", nil
+					}
+					return "", nil
+				}
+				if args[len(args)-1] != "epoch-sha..tip" {
+					t.Fatalf("wrong range: %s", call)
+				}
+				var out []string
+				for i := range tc.n {
+					trailer := "Receipt: task-1"
+					if i < tc.unknown {
+						trailer = "no trailer"
+					}
+					out = append(out, "s\x01s\n\n"+trailer+"\n\x04\na.go\n")
+				}
+				return strings.Join(out, "\x00"), nil
+			}
+			text, failed, err := enforceEpoch("tip", fakeGit)
+			if failed != tc.fail || (err != nil) != tc.error {
+				t.Fatalf("failed=%v err=%v, want %v %v: %s", failed, err, tc.fail, tc.error, text)
+			}
+			if !tc.error && tc.fail != strings.Contains(text, "FAIL") {
+				t.Fatalf("verdict text disagrees: %s", text)
+			}
+		})
+	}
+}
+
+func TestRenderPublishesHistory(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		n, unknown int
+		baseline   bool
+	}{
+		{"empty", 0, 0, false},
+		{"small", 19, 19, false},
+		{"large gap stays visible", 20, 7, false},
+		{"baseline", 200, 200, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			report := make([]dogfood.Provenance, tc.n)
@@ -109,9 +164,9 @@ func TestHonestyBudget(t *testing.T) {
 			for i := range report {
 				records[i] = dogfood.CommitRecord{Subject: "change", Provenance: report[i], Lane: "F"}
 			}
-			text, failed := render(records, "test", tc.baseline)
-			if failed != tc.fail || !strings.Contains(text, "| Total |") {
-				t.Fatalf("failed=%v, want %v; report=%s", failed, tc.fail, text)
+			text := render(records, "test", tc.baseline)
+			if !strings.Contains(text, "| Total |") || (tc.n > 0 && !strings.Contains(text, "Honesty gap")) {
+				t.Fatalf("report=%s", text)
 			}
 			if tc.n < minWindow && !strings.Contains(text, "ratio not yet meaningful") {
 				t.Fatal("small window not labeled")
