@@ -15,8 +15,21 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tamld/g8s/internal/config"
 	"github.com/tamld/g8s/internal/sandbox"
 )
+
+func (s Spec) cliEffort(provider string) string {
+	if s.Effort == "" {
+		return ""
+	}
+	entry := config.ProviderEntry{Name: provider}
+	switch entry.CLIEffortStyle(s.Model) {
+	case config.EffortStyleNone, config.EffortStyleBakedName:
+		return ""
+	}
+	return s.Effort
+}
 
 func scrubProviderEnv(providerName string, specEnv map[string]string, extraEnv ...string) []string {
 	merged := make([]string, 0, len(specEnv)+len(extraEnv))
@@ -135,7 +148,11 @@ func (o *OpenCodeProvider) Spawn(ctx context.Context, spec Spec) (Handle, error)
 
 	args := []string{"run"}
 	if spec.Model != "" {
-		args = append(args, "--model", spec.Model)
+		model := spec.Model
+		if effort := spec.cliEffort(o.Name()); effort != "" && !strings.Contains(model, "#") {
+			model += "#" + effort
+		}
+		args = append(args, "--model", model)
 	}
 	if spec.Brief != "" {
 		args = append(args, spec.Brief)
@@ -253,8 +270,8 @@ func (c *CommandCodeProvider) Spawn(ctx context.Context, spec Spec) (Handle, err
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
-	if spec.Effort != "" {
-		args = append(args, "--effort", spec.Effort)
+	if effort := spec.cliEffort(c.Name()); effort != "" {
+		args = append(args, "--effort", effort)
 	}
 	if spec.Brief != "" {
 		args = append(args, "-p", spec.Brief)

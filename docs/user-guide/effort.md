@@ -88,8 +88,8 @@ Certain platforms encode reasoning effort directly into the model identifier suf
 To prevent mismatched `(model, effort)` pairs from being rejected at worker execution time, `cmd/g8s/submit.go` evaluates whether a model is baked using this resolution order:
 
 1. **Platform Manifest (`providers.json`)**: If the provider and model are declared in the active manifest:
-   - If the model entry specifies an explicit `effort_style: "baked-name"`, it is treated as baked.
-   - If the entry specifies another style or leaves `effort_style: ""` (style-less), the manifest has declared the pairing as non-baked, stopping further resolution.
+   - A model inherits the provider's `effort_style` unless it declares its own. A resolved style of `baked-name` selects a baked variant.
+   - Other explicit styles stop the lookup. If both fields are empty, the catalog can supply the style.
 2. **Effort Catalog (`.g8s/agent-models.yml`)**: If the manifest does not declare an effort style for the model (or knows the provider but not that specific variant, or if `--provider` was omitted on a manual submit):
    - The default catalog decides. In `.g8s/agent-models.yml` at `catalog_version: 3`, `agy` is registered as `effort_style: baked-name` across its Gemini 4 variants (`gemini-4-hydrogen-{low,medium,high,xhigh}`, `gemini-4-argon-{low,medium,high}`, `gemini-4-carbon-{low,medium,high}`). The `gemini-pro-orchestrator` uses `effort_style: none`.
 
@@ -130,6 +130,21 @@ Models with `effort_style: none` (e.g., `gemini-pro-orchestrator`):
 - `frontier carbon/orchestrator` (95) — `gemini-4-carbon-{low,medium,high}`, `gemini-pro-orchestrator`
 
 ---
+
+### How workers pass effort to CLIs
+
+The worker uses the level selected at submission, including any adjustment to a supported level. Omitting `--effort` can still select a level through a profile, class or default.
+
+| Built-in CLI | Example for `high` |
+| --- | --- |
+| Codex | Immediately after `exec`, the worker passes `-c` and `model_reasoning_effort="high"` as separate arguments. |
+| CommandCode | The worker passes `--effort high`. |
+| OpenCode | The worker uses `provider/model#high`. An existing `#variant` takes precedence. |
+| agy | The worker passes `--effort high` when the model accepts a separate effort flag. |
+
+For `baked-name`, the model ID carries the level. For `none`, reasoning is fixed. Neither style receives an extra flag or OpenCode suffix. With no selected level, the CLI keeps its defaults.
+
+The submitted request records the normalized level in `effort_applied`. The worker result and completion telemetry reflect what the worker passed. If a [custom template](providers.md#passing-effort-through-a-custom-cli-template) omits `{effort}`, or an existing OpenCode variant conflicts with the selected level, the result omits `effort_applied` and sets `effort_mismatch` to `true`. The original `effort_requested` remains available for comparison.
 
 ### Inspecting Task Payloads
 

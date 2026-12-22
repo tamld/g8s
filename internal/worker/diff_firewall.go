@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,18 +28,18 @@ func DefaultCLIProviderTemplates() map[string][]string {
 func DefaultCLIProviderTemplatesForPermission(permission string) map[string][]string {
 	if isDiffFirewallReadPermission(permission) {
 		return map[string][]string{
-			"opencode":    {"opencode", "run", "--model", "{model}", "{prompt}"},
-			"commandcode": {"commandcode", "--no-session", "--skip-onboarding", "--no-auto-update", "--model", "{model}", "-p", "{prompt}"},
+			"opencode":    {"opencode", "run", "--model", "{model}#{effort}", "{prompt}"},
+			"commandcode": {"commandcode", "--no-session", "--skip-onboarding", "--no-auto-update", "--model", "{model}", "--effort", "{effort}", "-p", "{prompt}"},
 			"qwen":        {"qwen", "--approval-mode", "plan", "--model", "{model}", "-p", "{prompt}"},
-			"codex":       {"codex", "exec", "--sandbox", "read-only", "--model", "{model}", "{prompt}"},
+			"codex":       {"codex", "exec", "-c", `model_reasoning_effort="{effort}"`, "--sandbox", "read-only", "--model", "{model}", "{prompt}"},
 			"cursor":      {"cursor-agent", "--print", "--trust", "--mode", "plan", "--model", "{model}", "{prompt}"},
 		}
 	}
 	return map[string][]string{
-		"opencode":    {"opencode", "run", "--model", "{model}", "{prompt}"},
-		"commandcode": {"commandcode", "--no-session", "--skip-onboarding", "--no-auto-update", "--yolo", "--model", "{model}", "-p", "{prompt}"},
+		"opencode":    {"opencode", "run", "--model", "{model}#{effort}", "{prompt}"},
+		"commandcode": {"commandcode", "--no-session", "--skip-onboarding", "--no-auto-update", "--yolo", "--model", "{model}", "--effort", "{effort}", "-p", "{prompt}"},
 		"qwen":        {"qwen", "--yolo", "--model", "{model}", "-p", "{prompt}"},
-		"codex":       {"codex", "exec", "--model", "{model}", "{prompt}"},
+		"codex":       {"codex", "exec", "-c", `model_reasoning_effort="{effort}"`, "--model", "{model}", "{prompt}"},
 		"cursor":      {"cursor-agent", "--print", "--trust", "--yolo", "--model", "{model}", "{prompt}"},
 	}
 }
@@ -98,24 +99,23 @@ func sanitizeReadOnlyCLIArgv(argv []string, providerName, permission string) []s
 	return out
 }
 
-func resolveDefaultCLITemplate(provider, prompt, model, timeout string) ([]string, bool) {
-	tmpls := DefaultCLIProviderTemplates()
-	tmpl, ok := tmpls[strings.ToLower(strings.TrimSpace(provider))]
+func (cli *cliInvocation) resolveDefaultCLITemplate(provider, prompt, model, timeout string) []string {
+	tmpls := DefaultCLIProviderTemplatesForPermission(cli.permission)
+	provider = strings.ToLower(strings.TrimSpace(provider))
+	tmpl, ok := tmpls[provider]
 	if !ok {
-		return nil, false
+		return nil // Fall back to the dispatch-contract argv.
 	}
-	if strings.TrimSpace(model) == "" {
-		filtered := make([]string, 0, len(tmpl))
-		for i := 0; i < len(tmpl); i++ {
-			if tmpl[i] == "--model" && i+1 < len(tmpl) && tmpl[i+1] == "{model}" {
-				i++
-				continue
-			}
-			filtered = append(filtered, tmpl[i])
+	if i := slices.Index(tmpl, "--model"); i >= 0 && i+1 < len(tmpl) {
+		if strings.TrimSpace(model) == "" {
+			tmpl = slices.Delete(tmpl, i, i+2)
+		} else if cli.effort == "" {
+			// OpenCode still needs the base model without a variant.
+			tmpl[i+1] = "{model}"
+			cli.passed = cli.baked
 		}
-		tmpl = filtered
 	}
-	return SubstituteTemplate(tmpl, prompt, model, timeout), true
+	return cli.expand(tmpl, prompt, model, timeout)
 }
 
 const maxIgnoredHashBytes = 1 << 20 // 1 MiB threshold for exact pre/post hash comparison

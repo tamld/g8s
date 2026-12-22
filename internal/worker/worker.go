@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -78,7 +79,7 @@ type taskRequest struct {
 	AddDirs     []string `json:"add_dirs"`
 	NoSandbox   bool     `json:"no_sandbox"`
 	SkipPermiss bool     `json:"skip_permissions"`
-	// Effort is the reasoning-effort level passed to the worker CLI via --effort.
+	// Effort is the submit-time level selected for the worker CLI.
 	Effort string `json:"effort,omitempty"`
 
 	EffortClass        string `json:"effort_class,omitempty"`
@@ -198,8 +199,17 @@ func WithCommandResolver(fn func(prompt, model, timeout string) ([]string, bool)
 // by provider name; a returned error fails the attempt (no silent fallback
 // to the default argv), while a nil error with empty argv falls through to
 // the dispatch-contract default.
-func WithProviderCommandResolver(fn func(prompt, provider, model, timeout string) ([]string, error)) Option {
-	return func(s *Supervisor) { s.providerResolver = fn }
+func WithProviderCommandResolver[F providerResolver | func(string, string, string, string) ([]string, error)](fn F) Option {
+	return func(s *Supervisor) {
+		switch resolve := any(fn).(type) {
+		case providerResolver:
+			s.providerResolver = resolve
+		case func(string, string, string, string) ([]string, error):
+			s.providerResolver = func(prompt, provider, model, timeout string, _ ...*cliInvocation) ([]string, error) {
+				return resolve(prompt, provider, model, timeout)
+			}
+		}
+	}
 }
 
 // WorktreeIsolator hands workspace_write attempts a private worktree
@@ -259,25 +269,6 @@ func WithAllowDegradedSandbox(allow bool) Option {
 	return func(s *Supervisor) { s.allowDegradedSandbox = allow }
 }
 
-// SubstituteTemplate replaces {prompt}, {model} and {timeout} placeholders
-// verbatim in an operator-defined invocation template (DELTA-10 R6).
-func SubstituteTemplate(tmpl []string, prompt, model, timeout string) []string {
-	out := make([]string, len(tmpl))
-	for i, part := range tmpl {
-		switch part {
-		case "{prompt}":
-			out[i] = prompt
-		case "{model}":
-			out[i] = model
-		case "{timeout}":
-			out[i] = timeout
-		default:
-			out[i] = part
-		}
-	}
-	return out
-}
-
 // ProviderResolverOptions configures template resolution for providers and models.
 type ProviderResolverOptions struct {
 	ProviderTemplates     map[string][]string
@@ -287,11 +278,15 @@ type ProviderResolverOptions struct {
 }
 
 // NewProviderCommandResolver builds a command resolver implementing DELTA-10 resolution order.
-func NewProviderCommandResolver(opts ProviderResolverOptions) func(prompt, provider, model, timeout string) ([]string, error) {
-	return func(prompt, provider, model, timeout string) ([]string, error) {
+func NewProviderCommandResolver(opts ProviderResolverOptions) providerResolver {
+	return func(prompt, provider, model, timeout string, invocation ...*cliInvocation) ([]string, error) {
+		cli := &cliInvocation{}
+		if len(invocation) != 0 && invocation[0] != nil {
+			cli = invocation[0]
+		}
 		if provider == "" {
 			if tmpl, ok := opts.ModelTemplates[model]; ok {
-				return SubstituteTemplate(tmpl, prompt, model, timeout), nil
+				return cli.expand(tmpl, prompt, model, timeout), nil
 			}
 			return nil, nil // miss -> fallback to default agy argv
 		}
@@ -302,16 +297,11 @@ func NewProviderCommandResolver(opts ProviderResolverOptions) func(prompt, provi
 		}
 
 		if tmpl, ok := opts.ProviderTemplates[provider]; ok {
-			return SubstituteTemplate(tmpl, prompt, model, timeout), nil
+			return cli.expand(tmpl, prompt, model, timeout), nil
 		}
 
-		for _, name := range opts.PlatformDispatchNames {
-			if name == provider {
-				if defArgv, ok := resolveDefaultCLITemplate(provider, prompt, model, timeout); ok {
-					return defArgv, nil
-				}
-				return nil, nil // miss -> fallback to default agy argv
-			}
+		if slices.Contains(opts.PlatformDispatchNames, provider) {
+			return cli.resolveDefaultCLITemplate(provider, prompt, model, timeout), nil
 		}
 
 		// Not found among platform_dispatch entries
@@ -348,7 +338,7 @@ type Supervisor struct {
 	// providerResolver is the provider-aware resolver seam (DELTA-10 R6).
 	// When set it wins over commandResolver and receives the task's
 	// provider; errors fail the attempt instead of falling back silently.
-	providerResolver func(prompt, provider, model, timeout string) ([]string, error)
+	providerResolver providerResolver
 
 	// isolator hands workspace_write attempts a private worktree directory
 	// so concurrent code-writing attempts in one worker process cannot
@@ -680,8 +670,9 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 	defer errFile.Close()
 
 	var resolvedArgv []string
+	cli := newCLIInvocation(resolvedTaskProvider, req)
 	if s.providerResolver != nil {
-		templateArgv, err := s.providerResolver(req.Prompt, req.Provider, req.Model, req.Timeout)
+		templateArgv, err := s.providerResolver(req.Prompt, req.Provider, req.Model, req.Timeout, cli)
 		if err != nil {
 			outFile.Close()
 			errFile.Close()
@@ -904,8 +895,12 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 	}
 	childArgv := sanitizeReadOnlyCLIArgv(resolvedArgv, resolvedTaskProvider.Name, req.Permission)
 	if len(childArgv) == 0 {
-		childArgv = s.buildArgv(req, promptPath, resultPath)
+		fallback := req
+		fallback.Effort = cli.effort
+		childArgv = s.buildArgv(fallback, promptPath, resultPath)
+		cli.passed = cli.effort != "" || cli.baked
 	}
+	cli.recordEffort(&req)
 	if req.ResultMode != "stdout" {
 		if self, exeErr := os.Executable(); exeErr == nil {
 			wrapped := make([]string, 0, len(childArgv)+5)
