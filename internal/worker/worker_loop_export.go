@@ -890,6 +890,9 @@ func mustResultJSON(wr workerResult, stdout, stderr string) json.RawMessage {
 		// same central sanitization as stdout, no exceptions.
 		envelope["response"] = sanitizeTrack(wr.Response, "response", &altered)
 	}
+	if wr.TreeWrites != nil {
+		envelope["shared_tree_changes"] = wr.TreeWrites
+	}
 	if wr.IgnoredWrites != nil {
 		envelope["ignored_paths_written"] = wr.IgnoredWrites
 	}
