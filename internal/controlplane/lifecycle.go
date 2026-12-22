@@ -511,6 +511,11 @@ func (s *Store) FinishAttempt(taskID, workerID, leaseToken string, params Finish
 		fresh.CompletedAt = &now
 
 		if isRetryable {
+			if until := quotaRetryTime(params.Result); until > now {
+				if _, err := tx.Exec(`UPDATE tasks SET request_json=json_set(request_json, '$.not_before', ?) WHERE task_id=?`, until, taskID); err != nil {
+					return err
+				}
+			}
 			if err := insertTaskEvent(tx, taskID, "attempt_finished", workerID, map[string]any{
 				"next_state":  nextState,
 				"success":     params.Success,

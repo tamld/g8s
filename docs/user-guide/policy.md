@@ -51,7 +51,7 @@ A policy guards against mistakes and forgotten rules. It is not a boundary again
 | `effort` | `efforts` is set and does not contain the applied effort. |
 | `read-only-role` | A role in `read_only_roles` asks for `workspace_write`, even with a receipt. |
 | `reviewer` | A role in `reviewer_roles` does not name the author, or author and reviewer share the model or the family. |
-| `quota` | A gate is closed. See `g8s quota` in the [CLI reference](cli-reference.md). |
+| `quota` | An active provider cooldown closes every configured window gate for that provider. After expiry, usage and freshness checks still apply. CommandCode lacks a usage source, so its gate stays closed. See [g8s quota](cli-reference.md#53-g8s-quota). |
 | `pre-submit` | The hook exits non-zero, cannot start, or runs too long. |
 
 Model names are compared without a `provider/` prefix and without a `#variant` suffix. `need` is the expected cost of a role, in points of the first gate's window.

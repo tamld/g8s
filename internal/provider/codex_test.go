@@ -238,3 +238,10 @@ func TestCodexSpawn_UsageLimitExitZeroFailsClosed(t *testing.T) {
 		t.Fatalf("wait err %q missing typed code", werr.Error())
 	}
 }
+
+func TestClassifyRefusalTypographicApostrophe(t *testing.T) {
+	r, ok := ClassifyProviderStderrRefusal("ERROR: You\u2019ve hit your usage limit. Upgrade to Pro or try again at 7:46 AM.\n")
+	if !ok || r.Code != ErrCodeProviderQuotaExhausted || r.RetryAt == "" {
+		t.Fatalf("%+v %v", r, ok)
+	}
+}

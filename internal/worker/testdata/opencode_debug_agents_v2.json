@@ -1,0 +1,44 @@
+[
+  {"id":"build","name":"build","mode":"primary","hidden":false,"permissions":[
+    {"action":"*","resource":"*","effect":"allow"},
+    {"action":"read","resource":"*.env","effect":"ask"},
+    {"action":"read","resource":"**/.env","effect":"deny"},
+    {"action":"shell","resource":"git push *","effect":"deny"}]},
+  {"id":"plan","name":"plan","mode":"primary","hidden":false,"permissions":[
+    {"action":"*","resource":"*","effect":"allow"},
+    {"action":"edit","resource":"*","effect":"deny"},
+    {"action":"browser","resource":"*","effect":"deny"}]},
+  {"id":"g8s-readonly","name":"g8s-readonly","mode":"primary","hidden":false,"permissions":[
+    {"action":"*","resource":"*","effect":"allow"},
+    {"action":"shell","resource":"git push https://example.invalid/*","effect":"allow"},
+    {"action":"read","resource":"**/.env","effect":"deny"},
+    {"action":"edit","resource":"*","effect":"deny"},
+    {"action":"shell","resource":"*","effect":"deny"},
+    {"action":"execute","resource":"*","effect":"deny"},
+    {"action":"automation*","resource":"*","effect":"deny"},
+    {"action":"subagent","resource":"*","effect":"deny"},
+    {"action":"task","resource":"*","effect":"deny"},
+    {"action":"browser","resource":"*","effect":"deny"},
+    {"action":"external_directory","resource":"*","effect":"deny"}]},
+  {"id":"leaky-late-allow","name":"leaky-late-allow","mode":"primary","hidden":false,"permissions":[
+    {"action":"*","resource":"*","effect":"allow"},
+    {"action":"edit","resource":"*","effect":"deny"},
+    {"action":"shell","resource":"*","effect":"deny"},
+    {"action":"execute","resource":"*","effect":"deny"},
+    {"action":"automation*","resource":"*","effect":"deny"},
+    {"action":"subagent","resource":"*","effect":"deny"},
+    {"action":"task","resource":"*","effect":"deny"},
+    {"action":"browser","resource":"*","effect":"deny"},
+    {"action":"external_directory","resource":"*","effect":"deny"},
+    {"action":"shell","resource":"git status*","effect":"allow"}]},
+  {"id":"ask-edit","name":"ask-edit","mode":"primary","hidden":false,"permissions":[
+    {"action":"*","resource":"*","effect":"allow"},
+    {"action":"edit","resource":"*","effect":"ask"},
+    {"action":"shell","resource":"*","effect":"deny"},
+    {"action":"execute","resource":"*","effect":"deny"},
+    {"action":"automation*","resource":"*","effect":"deny"},
+    {"action":"subagent","resource":"*","effect":"deny"},
+    {"action":"task","resource":"*","effect":"deny"},
+    {"action":"browser","resource":"*","effect":"deny"},
+    {"action":"external_directory","resource":"*","effect":"deny"}]}
+]

@@ -119,8 +119,10 @@ func TestExecHandle_EmitsPolicyEnforcementReport(t *testing.T) {
 	h := &execHandle{
 		provider: "claude",
 		start:    time.Now(),
+		exited:   make(chan struct{}),
 		done:     make(chan struct{}),
 	}
+	close(h.exited)
 	close(h.done)
 	rc, err := h.Wait(context.Background())
 	if err != nil {

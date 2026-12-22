@@ -667,7 +667,12 @@ func AuditHTTPMCPDASTBoundary(ctx context.Context) (outcome string, err error) {
 
 	mcpDone := make(chan error, 1)
 	go func() {
-		mcpDone <- mcpServer.ServeStdio(ctxMCP)
+		err := mcpServer.ServeStdio(ctxMCP)
+		// A server that stops early must not leave the probe waiting for it.
+		stopped := errors.Join(errors.New("MCP server stopped"), err)
+		inR.CloseWithError(stopped)
+		outW.CloseWithError(stopped)
+		mcpDone <- err
 	}()
 
 	mcpReader := bufio.NewReader(outR)

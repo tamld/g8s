@@ -44,61 +44,6 @@ func DefaultCLIProviderTemplatesForPermission(permission string) map[string][]st
 	}
 }
 
-func argvHasFlag(argv []string, flag string) bool {
-	for _, a := range argv {
-		if a == flag {
-			return true
-		}
-	}
-	return false
-}
-
-func sanitizeReadOnlyCLIArgv(argv []string, providerName, permission string) []string {
-	if len(argv) == 0 || !isDiffFirewallReadPermission(permission) {
-		return argv
-	}
-	out := make([]string, 0, len(argv)+2)
-	for _, arg := range argv {
-		if arg == "--yolo" || arg == "--dangerously-skip-permissions" {
-			continue
-		}
-		out = append(out, arg)
-	}
-	if len(out) == 0 {
-		return out
-	}
-	prov := strings.ToLower(strings.TrimSpace(providerName))
-	switch prov {
-	case "qwen":
-		if !argvHasFlag(out, "--approval-mode") {
-			withMode := make([]string, 0, len(out)+2)
-			withMode = append(withMode, out[0], "--approval-mode", "plan")
-			withMode = append(withMode, out[1:]...)
-			out = withMode
-		}
-	case "cursor":
-		if !argvHasFlag(out, "--mode") {
-			withMode := make([]string, 0, len(out)+2)
-			withMode = append(withMode, out[0], "--mode", "plan")
-			withMode = append(withMode, out[1:]...)
-			out = withMode
-		}
-	case "codex":
-		if !argvHasFlag(out, "--sandbox") {
-			insertAt := 1
-			if len(out) > 1 && out[1] == "exec" {
-				insertAt = 2
-			}
-			withSandbox := make([]string, 0, len(out)+2)
-			withSandbox = append(withSandbox, out[:insertAt]...)
-			withSandbox = append(withSandbox, "--sandbox", "read-only")
-			withSandbox = append(withSandbox, out[insertAt:]...)
-			out = withSandbox
-		}
-	}
-	return out
-}
-
 func (cli *cliInvocation) resolveDefaultCLITemplate(provider, prompt, model, timeout string) []string {
 	tmpls := DefaultCLIProviderTemplatesForPermission(cli.permission)
 	provider = strings.ToLower(strings.TrimSpace(provider))

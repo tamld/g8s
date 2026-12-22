@@ -1172,10 +1172,7 @@ func TestSanitizePythonTypeAnnotations537(t *testing.T) {
 		},
 	}
 
-	pythonBin, _ := exec.LookPath("python3")
-	if pythonBin == "" {
-		pythonBin, _ = exec.LookPath("python")
-	}
+	pythonBin := findPython()
 
 	for _, tt := range fixtures {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1195,7 +1192,7 @@ func TestSanitizePythonTypeAnnotations537(t *testing.T) {
 			// If python def signature, assert ast.parse success
 			if strings.HasPrefix(tt.input, "def ") {
 				if pythonBin == "" {
-					t.Fatal("python interpreter not found for ast.parse verification")
+					skipWithoutPython(t)
 				}
 				pyCode := out + "\n    pass\n"
 				cmd := exec.Command(pythonBin, "-c", "import ast, sys; ast.parse(sys.stdin.read())")
@@ -1212,15 +1209,12 @@ func TestSanitizePythonTypeAnnotations537(t *testing.T) {
 // attribute access, and variable pass-throughs must survive sanitization
 // byte-identical and compile cleanly under Python ast.parse.
 func TestSanitizeCredentialParserAssignment590(t *testing.T) {
-	pythonBin, _ := exec.LookPath("python3")
-	if pythonBin == "" {
-		pythonBin, _ = exec.LookPath("python")
-	}
+	pythonBin := findPython()
 
 	assertPythonAST := func(t *testing.T, pyCode string) {
 		t.Helper()
 		if pythonBin == "" {
-			t.Fatal("python interpreter not found for ast.parse verification")
+			skipWithoutPython(t)
 		}
 		cmd := exec.Command(pythonBin, "-c", "import ast, sys; ast.parse(sys.stdin.read())")
 		cmd.Stdin = strings.NewReader(pyCode)
@@ -1608,4 +1602,22 @@ func TestBuildCommand_OmitsNoneEffortAndSupportsXHigh(t *testing.T) {
 			}
 		})
 	}
+}
+
+// findPython skips the Microsoft Store stub, which exists but runs nothing.
+func findPython() string {
+	for _, name := range []string{"python3", "python"} {
+		if path, err := exec.LookPath(name); err == nil && exec.Command(path, "-c", "").Run() == nil {
+			return path
+		}
+	}
+	return ""
+}
+
+func skipWithoutPython(t *testing.T) {
+	t.Helper()
+	if os.Getenv("CI") != "" {
+		t.Fatal("python interpreter not found for ast.parse verification")
+	}
+	t.Skip("no Python interpreter for the ast.parse check")
 }

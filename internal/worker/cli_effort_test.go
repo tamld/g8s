@@ -25,6 +25,8 @@ func TestWorkerCLIEffort(t *testing.T) {
 	if err := os.WriteFile(path, []byte(registry), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// No CLI of the host may be found: its install form would change the argv.
+	t.Setenv("PATH", home)
 	const prompt = "inventory the module"
 	custom := []string{`C:\Program Files\my cli.exe`, "-c", `depth="{effort}"`, "--effort", "{effort}", "--mode={effort}", "{prompt}"}
 	for _, tt := range []struct {
@@ -32,19 +34,19 @@ func TestWorkerCLIEffort(t *testing.T) {
 		template, want                []string
 		applied                       string
 	}{
-		{"codex", "codex", "m", "high", nil, []string{"codex", "exec", "-c", `model_reasoning_effort="high"`, "--sandbox", "read-only", "--model", "m", prompt}, "high"},
-		{"codex default", "codex", "m", "", nil, []string{"codex", "exec", "--sandbox", "read-only", "--model", "m", prompt}, ""},
-		{"commandcode", "commandcode", "m", "low", nil, []string{"commandcode", "--no-session", "--skip-onboarding", "--no-auto-update", "--model", "m", "--effort", "low", "-p", prompt}, "low"},
-		{"commandcode default", "commandcode", "m", "", nil, []string{"commandcode", "--no-session", "--skip-onboarding", "--no-auto-update", "--model", "m", "-p", prompt}, ""},
-		{"opencode", "opencode", "p/m", "high", nil, []string{"opencode", "run", "--model", "p/m#high", prompt}, "high"},
-		{"opencode default", "opencode", "p/m", "", nil, []string{"opencode", "run", "--model", "p/m", prompt}, ""},
-		{"opencode pinned", "opencode", "p/m#low", "high", nil, []string{"opencode", "run", "--model", "p/m#low", prompt}, ""},
-		{"opencode same variant", "opencode", "p/m#low", "low", nil, []string{"opencode", "run", "--model", "p/m#low", prompt}, "low"},
+		{"codex", "codex", "m", "high", nil, []string{"codex", "exec", "--sandbox", "workspace-write", "-c", `model_reasoning_effort="high"`, "--model", "m", prompt}, "high"},
+		{"codex default", "codex", "m", "", nil, []string{"codex", "exec", "--sandbox", "workspace-write", "--model", "m", prompt}, ""},
+		{"commandcode", "commandcode", "m", "low", nil, []string{"commandcode", "--no-session", "--skip-onboarding", "--no-auto-update", "--yolo", "--model", "m", "--effort", "low", "-p", prompt}, "low"},
+		{"commandcode default", "commandcode", "m", "", nil, []string{"commandcode", "--no-session", "--skip-onboarding", "--no-auto-update", "--yolo", "--model", "m", "-p", prompt}, ""},
+		{"opencode", "opencode", "p/m", "high", nil, []string{"opencode", "run", "--standalone", "--agent", "g8s-write", "--model", "p/m#high", prompt}, "high"},
+		{"opencode default", "opencode", "p/m", "", nil, []string{"opencode", "run", "--standalone", "--agent", "g8s-write", "--model", "p/m", prompt}, ""},
+		{"opencode pinned", "opencode", "p/m#low", "high", nil, []string{"opencode", "run", "--standalone", "--agent", "g8s-write", "--model", "p/m#low", prompt}, ""},
+		{"opencode same variant", "opencode", "p/m#low", "low", nil, []string{"opencode", "run", "--standalone", "--agent", "g8s-write", "--model", "p/m#low", prompt}, "low"},
 		{"agy", "agy", "plain", "high", nil, []string{"agy", "--prompt", prompt, "--model", "plain", "--effort", "high", "--sandbox", "--output-format", "stream-json", "--print-timeout", "30m"}, "high"},
 		{"agy default", "agy", "plain", "", nil, []string{"agy", "--prompt", prompt, "--model", "plain", "--sandbox", "--output-format", "stream-json", "--print-timeout", "30m"}, ""},
 		{"agy catalog", "agy", "gemini-4-carbon-high", "high", nil, []string{"agy", "--prompt", prompt, "--model", "gemini-4-carbon-high", "--sandbox", "--output-format", "stream-json", "--print-timeout", "30m"}, "high"},
-		{"fixed model", "codex", "fixed", "high", nil, []string{"codex", "exec", "--sandbox", "read-only", "--model", "fixed", prompt}, ""},
-		{"baked model", "codex", "baked-high", "high", nil, []string{"codex", "exec", "--sandbox", "read-only", "--model", "baked-high", prompt}, "high"},
+		{"fixed model", "codex", "fixed", "high", nil, []string{"codex", "exec", "--sandbox", "workspace-write", "--model", "fixed", prompt}, ""},
+		{"baked model", "codex", "baked-high", "high", nil, []string{"codex", "exec", "--sandbox", "workspace-write", "--model", "baked-high", prompt}, "high"},
 		{"fixed provider", "fixed-cli", "fixed", "high", custom, []string{custom[0], prompt}, ""},
 		{"custom", "opencode", "p/m", "low", custom, []string{custom[0], "-c", `depth="low"`, "--effort", "low", "--mode=low", prompt}, "low"},
 		{"custom default", "opencode", "p/m", "", custom, []string{custom[0], prompt}, ""},
@@ -59,9 +61,13 @@ func TestWorkerCLIEffort(t *testing.T) {
 			} else if tt.template != nil {
 				opts.ProviderTemplates = map[string][]string{tt.provider: tt.template}
 			}
-			env := newWorkerEnv(t, nil, WithProviderCommandResolver(NewProviderCommandResolver(opts)))
+			permission := "workspace_write"
+			if tt.provider == "agy" {
+				permission = "automation_read"
+			}
+			env := newWorkerEnv(t, nil, WithWorktreeIsolator(&fakeWorktreeIsolator{dir: t.TempDir()}), WithProviderCommandResolver(NewProviderCommandResolver(opts)))
 			submitTask(t, env, "effort", 1, map[string]any{
-				"permission": "automation_read", "result_mode": "stdout", "provider": tt.provider, "model": tt.model,
+				"permission": permission, "result_mode": "stdout", "provider": tt.provider, "model": tt.model,
 				"effort": tt.effort, "effort_requested": tt.effort, "effort_applied": tt.effort,
 			})
 			task, err := env.sup.RunOnce(t.Context(), RunOptions{WorkerID: "worker", LeaseSeconds: 10})

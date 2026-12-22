@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -42,14 +43,15 @@ type Decision struct {
 
 // RouteRequest carries task context for provider/model/role assignment.
 type RouteRequest struct {
-	Prompt      string       `json:"prompt"`
-	Paths       []string     `json:"paths"` // payload/target paths, may be empty
-	Summary     string       `json:"summary"`
-	TimeoutHint string       `json:"timeout_hint"`
-	Manifest    *config.File `json:"manifest,omitempty"` // providers.json, may be nil → catalog defaults
-	Effort      string       `json:"effort,omitempty"`
-	Role        string       `json:"role,omitempty"`
-	Permission  string       `json:"permission,omitempty"`
+	Exclude     map[string]string `json:"exclude,omitempty"`
+	Prompt      string            `json:"prompt"`
+	Paths       []string          `json:"paths"` // payload/target paths, may be empty
+	Summary     string            `json:"summary"`
+	TimeoutHint string            `json:"timeout_hint"`
+	Manifest    *config.File      `json:"manifest,omitempty"` // providers.json, may be nil → catalog defaults
+	Effort      string            `json:"effort,omitempty"`
+	Role        string            `json:"role,omitempty"`
+	Permission  string            `json:"permission,omitempty"`
 }
 
 type candidateModel struct {
@@ -88,6 +90,10 @@ func DefaultManifest() *config.File {
 }
 
 func extractCandidates(manifest *config.File) []candidateModel {
+	return eligibleCandidates(manifest, nil)
+}
+
+func eligibleCandidates(manifest *config.File, exclude map[string]string) []candidateModel {
 	if manifest == nil || len(manifest.Providers) == 0 {
 		manifest = DefaultManifest()
 	}
@@ -110,7 +116,22 @@ func extractCandidates(manifest *config.File) []candidateModel {
 			contextWindow: 1000000,
 		})
 	}
+	// Quarantine may restore its inputs if every model is unhealthy.
+	// Remove hard exclusions first, including the implicit agy fallback.
+	candidates = slices.DeleteFunc(candidates, func(c candidateModel) bool {
+		_, excluded := exclude[c.provider]
+		return excluded
+	})
 	return filterQuarantinedCandidates(candidates)
+}
+
+func exclusionReason(exclude map[string]string) string {
+	var reasons []string
+	for name, why := range exclude {
+		reasons = append(reasons, name+": "+why)
+	}
+	slices.Sort(reasons)
+	return "no eligible provider: " + strings.Join(reasons, ", ")
 }
 
 // IsFreeTierModel reports whether modelID belongs to the zero-cost / free-tier
@@ -281,7 +302,11 @@ func isTrustBoundaryPath(p string) bool {
 
 // RouteDeterministic evaluates Layer 1 zero-network deterministic routing rules.
 func RouteDeterministic(req RouteRequest) Decision {
-	return routeDeterministicWithCandidates(req, extractCandidates(req.Manifest))
+	candidates := eligibleCandidates(req.Manifest, req.Exclude)
+	if len(candidates) == 0 {
+		return Decision{Reason: exclusionReason(req.Exclude)}
+	}
+	return routeDeterministicWithCandidates(req, candidates)
 }
 
 func routeDeterministicWithCandidates(req RouteRequest, candidates []candidateModel) Decision {
@@ -441,7 +466,10 @@ func Route(ctx context.Context, req RouteRequest) (Decision, error) {
 	}
 	req.Manifest = manifest
 
-	candidates := extractCandidates(req.Manifest)
+	candidates := eligibleCandidates(req.Manifest, req.Exclude)
+	if len(candidates) == 0 {
+		return Decision{}, errors.New(exclusionReason(req.Exclude))
+	}
 	layer1 := routeDeterministicWithCandidates(req, candidates)
 
 	dec := layer1

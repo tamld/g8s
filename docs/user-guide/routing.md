@@ -35,14 +35,16 @@ g8s submit \
 
 ### Semantics
 
-- **`manual` (default)**: The exact existing submission path. Uses the `--model`, `--provider`, and `--role` provided on the CLI (or their configured defaults). Task payloads omit router metadata. The canonical request JSON bytes are guaranteed to be byte-identical whether `--route manual` is specified or omitted entirely.
+- **`manual` (default)** uses the specified model, provider and role or their configured defaults. It checks for a saved cooldown and warns if one is active. It runs no usage probes.
 - **`auto`**: Evaluates task context (prompt, target paths from `--add-dir`, timeout hints, blast radius) against active provider manifests. Sets `provider`, `model`, and `role` in the task payload, and attaches `route_source` and `route_reason` audit fields.
 
 ---
 
 ## Two-Layer Routing Architecture
 
-The router follows a two-tier design ensuring that installations without external LLM advisory services execute safely and deterministically with zero network overhead.
+Before choosing a model, automatic routing reads supported providers in parallel with a shared five-second deadline. The OpenCode probe may fetch public prices when its cache expires. Providers on cooldown or at or above `route_quota_ceiling_pct` in any window are excluded from every choice, including free models and fallbacks. The default ceiling is 90 percent. If all candidates are excluded, submission fails with the reasons.
+
+Missing or timed-out usage adds one warning per provider and leaves that provider eligible. Explicit supervisor policy gates still refuse unknown usage. See [g8s quota](cli-reference.md#53-g8s-quota).
 
 ```
                            +----------------------+

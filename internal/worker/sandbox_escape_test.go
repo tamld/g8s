@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tamld/g8s/internal/sandbox"
 )
 
 const workerSandboxHelperEnv = "GO_WANT_WORKER_SANDBOX_HELPER"
@@ -182,7 +184,7 @@ func TestWorkerRecordsContainmentModeAndSuppressesReadOnlyYolo(t *testing.T) {
 			t.Fatalf("expected workspace_write template for commandcode to keep --yolo: %v", wwTemplates["commandcode"])
 		}
 
-		sanitized := sanitizeReadOnlyCLIArgv([]string{"qwen", "--yolo", "--dangerously-skip-permissions", "-p", "hi"}, "qwen", "read_only")
+		sanitized := sandbox.HardenCLIArgv([]string{"qwen", "--yolo", "--dangerously-skip-permissions", "-p", "hi"}, "qwen", "read_only")
 		joined := strings.Join(sanitized, " ")
 		if strings.Contains(joined, "--yolo") || strings.Contains(joined, "--dangerously-skip-permissions") || !strings.Contains(joined, "--approval-mode plan") {
 			t.Fatalf("unexpected sanitized qwen read_only argv: %v", sanitized)

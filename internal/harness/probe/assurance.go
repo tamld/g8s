@@ -393,6 +393,7 @@ func RunAssuranceCrashLeaseRecovery(ctx context.Context) (string, error) {
 	sup := worker.NewSupervisor(store, filepath.Join(tmpDir, "runs"),
 		worker.WithRunner(&streamEchoRunner{stream: RecoveredRunStreamShape}),
 		worker.WithPollInterval(time.Millisecond),
+		worker.WithProviderRegistry(replayProviders),
 	)
 	task, err := sup.RunOnce(ctx, worker.RunOptions{
 		WorkerID:     "recovery-worker-2",

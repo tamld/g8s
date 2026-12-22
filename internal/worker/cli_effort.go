@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/tamld/g8s/internal/config"
+	"github.com/tamld/g8s/internal/sandbox"
 )
 
 type providerResolver func(prompt, provider, model, timeout string, invocation ...*cliInvocation) ([]string, error)
@@ -90,7 +91,7 @@ func (cli *cliInvocation) expand(tmpl []string, prompt, model, timeout string) [
 		}
 		switch part {
 		case "{prompt}":
-			part = prompt
+			part = sandbox.PromptArgument(prompt)
 		case "{model}":
 			part = model
 		case "{model}#{effort}":

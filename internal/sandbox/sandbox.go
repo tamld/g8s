@@ -38,6 +38,7 @@ type Config struct {
 	ReceiptID              string
 	AllowedPaths           []string
 	ProviderName           string
+	BeforeHomeRemoval      HomeHook
 	AddDirs                []string
 	ExtraWriteDirs         []string
 	DenyDirs               []string
@@ -139,7 +140,7 @@ func ResolveGitWorktreeAdminDir(worktreeDir string) string {
 // and an OS-enforced launch wrapper for cfg.
 func Prepare(cfg Config) (*PreparedLaunch, error) {
 	launch, err := prepare(cfg)
-	if !redirectsProviderHome(cfg.ProviderName) {
+	if !RedirectsProviderHome(cfg.ProviderName) {
 		return launch, err
 	}
 	// The provider home holds credential copies: remove it on every exit,
@@ -157,12 +158,12 @@ func Prepare(cfg Config) (*PreparedLaunch, error) {
 		return launch, err
 	}
 	inner := launch.Cleanup
-	launch.Cleanup = func() {
+	launch.Cleanup = homeCleanup(cfg.ProviderName, home, cfg.BeforeHomeRemoval, func() {
 		if inner != nil {
 			inner()
 		}
 		removeAllLogged(home)
-	}
+	})
 	return launch, nil
 }
 
@@ -193,7 +194,7 @@ func prepare(cfg Config) (*PreparedLaunch, error) {
 	if homeBase == "" {
 		homeBase = tmpDir
 	}
-	homeEnv, err := prepareProviderHome(cfg.ProviderName, homeBase)
+	homeEnv, err := prepareProviderHome(cfg.ProviderName, homeBase, cfg.Argv, cfg.WorktreeDir)
 	if err != nil {
 		if ownTmp {
 			removeAllLogged(tmpDir)

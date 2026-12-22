@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/tamld/g8s/internal/cleanup"
+	"github.com/tamld/g8s/internal/config"
 	"github.com/tamld/g8s/internal/controlplane"
 	"github.com/tamld/g8s/internal/dispatch"
 	"github.com/tamld/g8s/internal/orchestrator"
@@ -52,6 +53,10 @@ func (r *streamEchoRunner) Spawn(opts worker.SpawnOptions) (worker.Child, error)
 	return &auditChild{done: done}, nil
 }
 
+// replayProviders lets a probe replay a recorded stream on any host: no CLI
+// starts, so the MCP servers in the operator's own config do not matter.
+var replayProviders = []config.ProviderEntry{{Name: "agy", Class: "platform_dispatch", Enforcement: config.EnforcementInProcess, AllowMCP: true}}
+
 // AuditRefusalEcho feeds a stream shape through the worker drain pipeline's
 // refusal classification path (RunOnce) and asserts the run outcome (#443).
 func AuditRefusalEcho(ctx context.Context, stream string) (string, error) {
@@ -71,6 +76,7 @@ func AuditRefusalEcho(ctx context.Context, stream string) (string, error) {
 	sup := worker.NewSupervisor(store, filepath.Join(tmpDir, "runs"),
 		worker.WithRunner(runner),
 		worker.WithPollInterval(2*time.Millisecond),
+		worker.WithProviderRegistry(replayProviders),
 	)
 
 	reqPayload, err := json.Marshal(map[string]any{

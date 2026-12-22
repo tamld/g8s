@@ -25,6 +25,7 @@ import (
 	"github.com/tamld/g8s/internal/dispatch"
 	"github.com/tamld/g8s/internal/harness"
 	"github.com/tamld/g8s/internal/pathutil"
+	"github.com/tamld/g8s/internal/quota"
 	"github.com/tamld/g8s/internal/receipt"
 	"github.com/tamld/g8s/internal/reflex"
 	"github.com/tamld/g8s/internal/sandbox"
@@ -104,6 +105,8 @@ type taskRequest struct {
 	ToolPolicyEvidenceLog string `json:"-"`
 	workerContext         *workerContextEvidence
 	treeBaseline          *treeBaseline
+	quotaUsage            *quota.Usage
+	family                string
 
 	// AllowWorkerCommit opts in to harness-side git commit proxy (#822 option 3).
 	AllowWorkerCommit bool `json:"allow_worker_commit,omitempty"`
@@ -138,6 +141,8 @@ type SpawnOptions struct {
 	RunDir     string
 	Timeout    time.Duration
 	Sandbox    *sandbox.Config
+
+	preparedSandbox *sandbox.PreparedLaunch
 }
 
 // Runner spawns worker processes; tests inject fakes so no real binaries run.
@@ -160,6 +165,18 @@ const (
 // the attempt (#987 fail-before-consume); the task stays claimable by a
 // worker launched inside a git checkout. Callers must match with errors.Is.
 var ErrWorkerCwdNotGitRepo = errors.New("E_WORKER_CWD_NOT_GIT_REPO: worker cwd is not a git repository")
+
+// ClaimRefusalCode returns the code for refusals that release the claim.
+func ClaimRefusalCode(err error) string {
+	switch {
+	case errors.Is(err, ErrWorkerCwdNotGitRepo):
+		return "E_WORKER_CWD_NOT_GIT_REPO"
+	case errors.Is(err, ErrOpenCodePermissionPreflight):
+		return openCodePreflightCode
+	default:
+		return ""
+	}
+}
 
 // claimRefusalDeferSeconds defers re-claim visibility (request_json
 // $.not_before) of a refused task so an isolation-incapable poller (e.g. a
@@ -896,30 +913,35 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 			releaseWorktree(keepWorktree)
 		}()
 	}
+	// failSetup ends the attempt before the provider starts; a retry would fail
+	// the same way.
+	failSetup := func(status, code string, cause error) (*controlplane.Task, error) {
+		outWriter.Close()
+		errWriter.Close()
+		outFile.Close()
+		errFile.Close()
+		detail := dispatch.SanitizeOutput(cause.Error())
+		if !s.cp.StartTaskContext(ctx, task.TaskID, opts.WorkerID, token) {
+			return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
+		}
+		if _, err := s.finishAttempt(task.TaskID, opts.WorkerID, token, controlplane.FinishAttemptParams{
+			Result: mustJSON(map[string]any{
+				"ok": false, "status": status, "code": code, "error": detail, "reason": detail,
+			}),
+			Success: false, Retryable: false, Err: detail,
+		}); err != nil {
+			return nil, err
+		}
+		return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
+	}
 	if ephemeralReadOnly && contextPack != nil {
 		evidence, err := applyWorkerContext(isolatedWorktreeDir, contextPack)
 		if err != nil {
-			outWriter.Close()
-			errWriter.Close()
-			outFile.Close()
-			errFile.Close()
 			status, code := "worker_context_setup_failed", "E_WORKER_CONTEXT_SETUP_FAILED"
 			if errors.Is(err, errWorkerContextCharterMissing) {
 				status, code = "worker_context_charter_missing", "E_WORKER_CONTEXT_CHARTER_MISSING"
 			}
-			detail := dispatch.SanitizeOutput(err.Error())
-			if !s.cp.StartTaskContext(ctx, task.TaskID, opts.WorkerID, token) {
-				return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
-			}
-			if _, ferr := s.finishAttempt(task.TaskID, opts.WorkerID, token, controlplane.FinishAttemptParams{
-				Result: mustJSON(map[string]any{
-					"ok": false, "status": status, "code": code, "error": detail, "reason": detail,
-				}),
-				Success: false, Retryable: false, Err: detail,
-			}); ferr != nil {
-				return nil, ferr
-			}
-			return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
+			return failSetup(status, code, err)
 		}
 		req.workerContext = evidence
 	}
@@ -939,7 +961,15 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 	if spawnDir != "" {
 		childEnv = append(childEnv, "G8S_SCOPE_ROOT="+spawnDir)
 	}
-	childArgv := sanitizeReadOnlyCLIArgv(resolvedArgv, resolvedTaskProvider.Name, req.Permission)
+	// The family comes from the configured program: an npm shim turns into node.
+	family := sandbox.CLIFamily(resolvedTaskProvider.Name, "")
+	if len(resolvedArgv) > 0 {
+		family = sandbox.CLIFamily(resolvedTaskProvider.Name, resolvedArgv[0])
+	}
+	childArgv, err := sandbox.ResolveBatchArgv(sandbox.HardenCLIArgv(resolvedArgv, resolvedTaskProvider.Name, req.Permission))
+	if err != nil {
+		return failSetup("argv_unsafe_shim", "E_ARGV_UNSAFE_SHIM", err)
+	}
 	if len(childArgv) == 0 {
 		fallback := req
 		fallback.Effort = cli.effort
@@ -947,6 +977,15 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 		cli.passed = cli.effort != "" || cli.baked
 	}
 	cli.recordEffort(&req)
+	providerArgv := childArgv
+	exposed, err := sandbox.ExposedMCPSources(family, spawnDir)
+	if err == nil && len(exposed) > 0 && !resolvedTaskProvider.AllowMCP {
+		err = fmt.Errorf("provider %s would load MCP servers from %s; remove them there, or accept the exposure with \"allow_mcp\": true in its providers.json entry",
+			resolvedTaskProvider.Name, strings.Join(exposed, ", "))
+	}
+	if err != nil {
+		return failSetup("mcp_exposed", "E_MCP_EXPOSED", err)
+	}
 	if req.ResultMode != "stdout" {
 		if self, exeErr := os.Executable(); exeErr == nil {
 			wrapped := make([]string, 0, len(childArgv)+5)
@@ -959,15 +998,15 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 	if strings.TrimSpace(req.ToolPolicyEvidenceLog) != "" {
 		extraWriteDirs = append(extraWriteDirs, filepath.Dir(req.ToolPolicyEvidenceLog))
 	}
-	stateDir := s.scorecardStateDir()
-	if strings.TrimSpace(stateDir) == "" {
-		stateDir = filepath.Dir(pathutil.DefaultDatabasePath())
-	}
+	stateDir := s.attemptStateDir()
 	var denyDirs []string
 	if strings.TrimSpace(req.HoldoutDir) != "" {
 		denyDirs = append(denyDirs, strings.TrimSpace(req.HoldoutDir))
 	}
+	req.family = family
+	req.quotaUsage = new(quota.Usage)
 	sbxCfg := &sandbox.Config{
+		BeforeHomeRemoval:     req.quotaUsage.HomeHook(stateDir, startTime, s.clock),
 		WorktreeDir:           spawnDir,
 		RunDir:                runDir,
 		StateDir:              stateDir,
@@ -975,7 +1014,7 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 		Role:                  req.Role,
 		ReceiptID:             req.ReceiptID,
 		AllowedPaths:          append([]string(nil), req.AllowedPaths...),
-		ProviderName:          resolvedTaskProvider.Name,
+		ProviderName:          family,
 		AddDirs:               req.AddDirs,
 		ExtraWriteDirs:        extraWriteDirs,
 		DenyDirs:              denyDirs,
@@ -983,13 +1022,7 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 		RequireKernelEnforced: s.requireKernelSandbox,
 		AllowDegradedSandbox:  req.AllowDegradedSandbox || s.allowDegradedSandbox,
 	}
-	var baselineIgnored map[string]IgnoredFileStamp
-	if isolatedWorktreeDir != "" {
-		baselineIgnored, _ = SnapshotIgnoredFiles(isolatedWorktreeDir)
-	} else if isDiffFirewallReadPermission(req.Permission) {
-		req.treeBaseline = newTreeBaseline(ctx, spawnDir, filepath.Dir(runDir))
-	}
-	child, spawnErr := s.runner.Spawn(SpawnOptions{
+	spawnOpts := SpawnOptions{
 		Argv:       childArgv,
 		Dir:        spawnDir,
 		Env:        childEnv,
@@ -999,7 +1032,52 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 		RunDir:     runDir,
 		Timeout:    cmdTimeout,
 		Sandbox:    sbxCfg,
-	})
+	}
+	var baselineIgnored map[string]IgnoredFileStamp
+	if isolatedWorktreeDir != "" {
+		baselineIgnored, _ = SnapshotIgnoredFiles(isolatedWorktreeDir)
+	} else if isDiffFirewallReadPermission(req.Permission) {
+		req.treeBaseline = newTreeBaseline(ctx, spawnDir, filepath.Dir(runDir))
+	}
+	openCodePreflight := needsOpenCodePreflight(family, req.Permission)
+	if openCodePreflight {
+		verdict, preflightErr := runOpenCodePreflight(ctx, &spawnOpts, providerArgv)
+		if prep := spawnOpts.preparedSandbox; prep != nil && prep.Cleanup != nil {
+			prep.Cleanup = sync.OnceFunc(prep.Cleanup)
+			defer prep.Cleanup()
+		}
+		if evidenceErr := writeOpenCodePreflightEvidence(runDir, verdict); evidenceErr != nil {
+			preflightErr = errors.Join(preflightErr, fmt.Errorf("record OpenCode preflight evidence: %w", evidenceErr))
+		}
+		if preflightErr != nil || verdict.Verdict == "refuse" {
+			refusal := fmt.Errorf("%w: agent %q, open actions: [%s]", ErrOpenCodePermissionPreflight, verdict.Agent, strings.Join(verdict.OpenActions, ", "))
+			if preflightErr != nil {
+				refusal = fmt.Errorf("%w: %w", refusal, preflightErr)
+			}
+			outWriter.Close()
+			errWriter.Close()
+			outFile.Close()
+			errFile.Close()
+			_ = os.Remove(promptPath)
+			_ = os.Remove(stdoutPath)
+			_ = os.Remove(stderrPath)
+			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if err := s.cp.RefuseClaim(releaseCtx, task.TaskID, opts.WorkerID, token, openCodePreflightCode, dispatch.SanitizeOutput(refusal.Error()), claimRefusalDeferSeconds); err != nil && !errors.Is(err, controlplane.ErrClaimNotHeld) {
+				return nil, fmt.Errorf("release refused OpenCode claim (%v): %w", refusal, err)
+			}
+			return nil, refusal
+		}
+		// The probe can outlive the lease. Check the claim before provider execution.
+		if !s.cp.StartTaskContext(ctx, task.TaskID, opts.WorkerID, token) {
+			outWriter.Close()
+			errWriter.Close()
+			outFile.Close()
+			errFile.Close()
+			return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
+		}
+	}
+	child, spawnErr := s.runner.Spawn(spawnOpts)
 
 	if spawnErr != nil {
 		outWriter.Close()
@@ -1050,7 +1128,7 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 			resMap["error"] = errMsg
 		}
 
-		if !s.cp.StartTaskContext(ctx, task.TaskID, opts.WorkerID, token) {
+		if !openCodePreflight && !s.cp.StartTaskContext(ctx, task.TaskID, opts.WorkerID, token) {
 			return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
 		}
 		_, _ = s.finishAttempt(task.TaskID, opts.WorkerID, token, controlplane.FinishAttemptParams{
@@ -1062,7 +1140,7 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 		return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
 	}
 
-	if !s.cp.StartTaskContext(ctx, task.TaskID, opts.WorkerID, token) {
+	if !openCodePreflight && !s.cp.StartTaskContext(ctx, task.TaskID, opts.WorkerID, token) {
 		child.Terminate(terminateGrace)
 		outWriter.Close()
 		errWriter.Close()

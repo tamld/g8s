@@ -429,7 +429,7 @@ func (s *Supervisor) collect(
 		return s.snapshot(ctx, taskID, runDir, promptPath)
 	case reason == "cancelled":
 		env := outcomeEnvelope(false, "cancelled", stdoutText, stderrText)
-		req.workerContext.attach(env)
+		req.attachEvidence(env)
 		// #988: cancelled is a terminal ok=false outcome — carry the typed
 		// failure pair so downstream consumers can route on it.
 		env["code"] = "E_TASK_CANCELLED"
@@ -466,7 +466,7 @@ func (s *Supervisor) collect(
 		s.recordAttemptModelOutcome(taskID, req, false, durationSec, 0, "cancelled by orchestrator", false)
 	case reason == "timeout":
 		env := outcomeEnvelope(false, "timeout", stdoutText, stderrText)
-		req.workerContext.attach(env)
+		req.attachEvidence(env)
 		// #988: timeout is a terminal ok=false outcome — carry the typed
 		// failure pair so downstream consumers can route on it.
 		env["code"] = "E_TASK_TIMEOUT"
@@ -503,7 +503,7 @@ func (s *Supervisor) collect(
 		s.recordAttemptModelOutcome(taskID, req, false, durationSec, 0, "execution deadline exceeded", false)
 	case reason == "invalid_timeout":
 		env := outcomeEnvelope(false, "invalid_result", stdoutText, stderrText)
-		req.workerContext.attach(env)
+		req.attachEvidence(env)
 		// #988: typed failure pair for the invalid-timeout terminal outcome.
 		env["code"] = "E_TASK_INVALID_TIMEOUT"
 		env["error"] = "task requested an invalid execution timeout"
@@ -529,7 +529,7 @@ func (s *Supervisor) collect(
 			"error":  fenceErr,
 			"reason": fenceErr,
 		}
-		req.workerContext.attach(result)
+		req.attachEvidence(result)
 		s.ingestTrace(telemetry.TraceEventTaskFailed, taskID, &code, fenceErr, map[string]any{
 			"code": "E_CLAIM_FENCE_STALE",
 		})
@@ -553,6 +553,14 @@ func (s *Supervisor) collect(
 		}
 		wr := readWorkerResultWithMarkers(rawResult, stdoutText, code, productivityEchoMarkers(promptPath))
 		wr = applyProviderStderrRefusal(wr, stderrText)
+		cooldown := s.providerCooldown(req, code, stderrText)
+		if cooldown != nil {
+			wr.OK = false
+			wr.Status = "failed"
+			wr.Reason = "E_PROVIDER_QUOTA: " + cooldown.Provider + " usage limit reached"
+			wr.Summary = wr.Reason
+			wr.Response = ""
+		}
 		// A worker cannot attest its own fence verdict.
 		wr.ClaimFence = nil
 		if code == 0 {
@@ -664,7 +672,7 @@ func (s *Supervisor) collect(
 			}
 		}
 
-		if paused := s.maybePause(ctx, wr, stdoutText, taskID, workerID, token); paused {
+		if cooldown == nil && s.maybePause(ctx, wr, stdoutText, taskID, workerID, token) {
 			break
 		}
 		// #253 closed-loop ingestion: the terminal outcome of every attempt
@@ -861,11 +869,17 @@ func (s *Supervisor) collect(
 			finishErr = firstNonEmpty(finishErr, "contract validation failed")
 		}
 
-		// Determine retryable: not retryable if contract violation or validation failed
+		// A plan refusal necessarily fails content validation (ok=false).
+		// Schema and contract violations still prevent a delayed retry.
+		retryQuota := cooldown != nil && len(validation.SchemaErrors) == 0
 		hasContractViolation := len(wr.ContractViolation) > 0 || !contractValidation.Valid
 		var m map[string]any
 		if err := json.Unmarshal(resultJSON, &m); err == nil {
-			req.workerContext.attach(m)
+			req.attachEvidence(m)
+			if cooldown != nil {
+				m["code"] = "E_PROVIDER_QUOTA"
+				m["cooldown_until"] = cooldown.Until
+			}
 			if req.EffortClass != "" {
 				m["effort_class"] = req.EffortClass
 			}
@@ -921,7 +935,7 @@ func (s *Supervisor) collect(
 		_, ferr := s.finishAttempt(taskID, workerID, token, controlplane.FinishAttemptParams{
 			Result:    resultJSON,
 			Success:   success,
-			Retryable: !hasContractViolation && validation.Valid,
+			Retryable: !hasContractViolation && (validation.Valid || retryQuota),
 			Err:       finishErr,
 		})
 		if ferr != nil {
@@ -930,6 +944,13 @@ func (s *Supervisor) collect(
 		s.recordAttemptModelOutcome(taskID, req, success, durationSec, inTokens+outTokens, finishErr, suspect)
 	}
 	return s.snapshot(ctx, taskID, runDir, promptPath)
+}
+
+func (req taskRequest) attachEvidence(env map[string]any) {
+	req.workerContext.attach(env)
+	if u := req.quotaUsage.Evidence(); u != nil {
+		env["quota_usage"] = u
+	}
 }
 
 // reflexGate lazily creates the Jev gate for the L3 post-run quality check
