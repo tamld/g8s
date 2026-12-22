@@ -435,6 +435,7 @@ type workerResult struct {
 	Status                  string                          `json:"status"`
 	Reason                  string                          `json:"reason,omitempty"`
 	Summary                 string                          `json:"summary,omitempty"`
+	IgnoredWrites           *pathSummary                    `json:"ignored_paths_written,omitempty"`
 	Response                string                          `json:"response,omitempty"`
 	ContractViolation       json.RawMessage                 `json:"contract_violation,omitempty"`
 	Usage                   *agyUsage                       `json:"usage,omitempty"`
@@ -795,8 +796,9 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 			// hot-loop the same refusal.
 			if ephemeralReadOnly {
 				if rerr := s.cp.RefuseClaim(ctx, task.TaskID, opts.WorkerID, token, "E_WORKER_CWD_NOT_GIT_REPO", errMsg, claimRefusalDeferSeconds); rerr != nil && !errors.Is(rerr, controlplane.ErrClaimNotHeld) {
-					// Unexpected release failure: keep #656 lease hygiene by
-					// falling back to the terminal fail-closed path.
+					// Refusal limit reached (#1071) or unexpected release
+					// failure: keep #656 lease hygiene by falling back to the
+					// terminal fail-closed path.
 					return consumeIsolationFailure()
 				}
 				return nil, fmt.Errorf("%w: %s", ErrWorkerCwdNotGitRepo, errMsg)

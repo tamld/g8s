@@ -28,6 +28,15 @@ import (
 // no-op — the task is back in the queue either way.
 var ErrClaimNotHeld = errors.New("E_CLAIM_NOT_HELD: claim not held")
 
+// ErrClaimRefusalLimit reports that a task was refused too often to be put back
+// in the queue. Nothing is released: the caller still holds the claim and must
+// finish the attempt with a terminal result (#1071).
+var ErrClaimRefusalLimit = errors.New("E_CLAIM_REFUSAL_LIMIT: task refused too often")
+
+// maxClaimRefusals bounds the refusals of one task over all workers. With the
+// worker's 60 s deferral a capable worker has about half an hour to claim it.
+const maxClaimRefusals = 30
+
 // RefuseClaim releases a LEASED task back to the QUEUED queue WITHOUT burning
 // the claim's attempt budget (#987 fail-before-consume). The caller claimed
 // the task but its execution context cannot honor a hard task requirement
@@ -54,6 +63,13 @@ func (s *Store) RefuseClaim(ctx context.Context, taskID, workerID, leaseToken, c
 			return fmt.Errorf("begin refuse claim: %w", err)
 		}
 		defer tx.Rollback()
+		var refusals int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM task_events WHERE task_id = ? AND event_type = 'task_claim_refused'", taskID).Scan(&refusals); err != nil {
+			return fmt.Errorf("count claim refusals of task %s: %w", taskID, err)
+		}
+		if refusals >= maxClaimRefusals {
+			return ErrClaimRefusalLimit
+		}
 		res, err := tx.ExecContext(ctx, `
 		UPDATE tasks
 		SET state = 'QUEUED', lease_owner = NULL, lease_token = NULL,
