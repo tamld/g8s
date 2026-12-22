@@ -43,7 +43,7 @@ func resolveProcessCWD(pid int) string {
 	if err != nil {
 		return ""
 	}
-	defer windows.CloseHandle(h)
+	defer func() { _ = windows.CloseHandle(h) }()
 
 	var pbi processBasicInformation
 	var retLen uint32

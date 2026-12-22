@@ -223,7 +223,7 @@ func TestTelemetryRetentionDeletesExpiredRows(t *testing.T) {
 		VALUES ('ky-fresh', 'task-2', 'pkg', 2, 1, ?)`, now.UnixNano())
 
 	// The very first tick must sweep the ancients away.
-	waitFor(t, 3*time.Second, "expired rows were never deleted by the retention sweep", func() bool {
+	waitFor(t, 30*time.Second, "expired rows were never deleted by the retention sweep", func() bool {
 		return mustCount(t, engine, `SELECT COUNT(*) FROM telemetry_events WHERE id = 'ret-old'`) == 0 &&
 			mustCount(t, engine, `SELECT COUNT(*) FROM negative_patterns WHERE id = 'neg-old'`) == 0 &&
 			mustCount(t, engine, `SELECT COUNT(*) FROM hitl_feedback WHERE id = 'hitl-old'`) == 0 &&

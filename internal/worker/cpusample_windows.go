@@ -33,7 +33,7 @@ func defaultCPUUsageChecker(pid int) (float64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("open process %d: %w", pid, err)
 	}
-	defer windows.CloseHandle(h)
+	defer func() { _ = windows.CloseHandle(h) }()
 
 	var exitCode uint32
 	if err := windows.GetExitCodeProcess(h, &exitCode); err != nil {
