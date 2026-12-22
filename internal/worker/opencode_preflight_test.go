@@ -250,7 +250,7 @@ func TestRunOnceOpenCodePermissionPreflight(t *testing.T) {
 
 			debug := readOpenCodeTestTrace(t, trace+".debug", tt.debug)
 			run := readOpenCodeTestTrace(t, trace+".run", tt.run)
-			if tt.debug && tt.permission == "read_only" && debug.Dir != wt {
+			if tt.debug && tt.permission == "read_only" && !sameDir(t, debug.Dir, wt) {
 				t.Fatalf("preflight directory = %q, want isolated worktree %q", debug.Dir, wt)
 			}
 			if tt.debug && tt.run && (debug.Dir != run.Dir || debug.Exe != run.Exe || !reflect.DeepEqual(debug.Env, run.Env) || debug.Env["GH_TOKEN"] != "" ||
@@ -415,4 +415,18 @@ func readOpenCodeTestJSON(t *testing.T, path string, dst any) {
 	if err := json.Unmarshal(raw, dst); err != nil {
 		t.Fatalf("decode %s: %v", path, err)
 	}
+}
+
+// sameDir compares directories, not spellings: macOS reports /var as /private/var.
+func sameDir(t *testing.T, a, b string) bool {
+	t.Helper()
+	infoA, err := os.Stat(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	infoB, err := os.Stat(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return os.SameFile(infoA, infoB)
 }
