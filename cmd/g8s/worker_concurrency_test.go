@@ -49,6 +49,7 @@ func workerConcurrencyEnv(t *testing.T) (string, func(dir string, args ...string
     {
       "name": "mock-success",
       "class": "platform_dispatch",
+      "enforcement": "in-process",
       "models": [{"id": "gemini-3.8-flash-high"}],
       "args": ` + mockArgs + `
     }

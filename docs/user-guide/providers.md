@@ -62,6 +62,7 @@ Each element in the `providers` array is a `ProviderEntry` conforming to the two
 | `slots` | `int` | `api_call` | Maximum concurrent execution capacity for proxy calls. | Must be `>= 1` for `api_call`. Ignored for `platform_dispatch`. |
 | `effort_style` | `string` | Optional | Default style for a `platform_dispatch` provider. A model can override it. | Same values as the model field below. |
 | `args` | `array` | Optional | CLI invocation template for `platform_dispatch` binaries. | Each string is one argv element. Supports `{prompt}`, `{model}`, `{timeout}` and `{effort}`. |
+| `enforcement` | `string` | Optional | Who enforces `read_only` for a `platform_dispatch` CLI: `external-cli` (default, nobody) or `in-process` (the CLI does). | A `read_only` task for a custom `external-cli` provider is refused with `E_READ_ONLY_UNENFORCEABLE`. codex, cursor, opencode, commandcode and qwen run in a throwaway worktree instead. |
 
 ### Passing effort through a custom CLI template
 

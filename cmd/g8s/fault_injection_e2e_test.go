@@ -112,6 +112,7 @@ classes:
 		"providers": []map[string]any{
 			{
 				"class":         "platform_dispatch",
+				"enforcement":   "in-process",
 				"name":          "faultworker",
 				"default_model": "mock-v1",
 				"args":          []string{faultBin, "--prompt", "{prompt}"},

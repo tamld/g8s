@@ -241,6 +241,7 @@ func TestSubmitAndWorkerE2E(t *testing.T) {
     {
       "name": "mock-success",
       "class": "platform_dispatch",
+      "enforcement": "in-process",
       "models": [{"id": "gemini-3.8-flash-high"}],
       "args": %s
     }
@@ -362,6 +363,7 @@ func TestSubmitAndWorkerE2E(t *testing.T) {
     {
       "name": "mock-error-envelope",
       "class": "platform_dispatch",
+      "enforcement": "in-process",
       "models": [{"id": "gemini-3.8-flash-high"}],
       "args": %s
     }
@@ -520,6 +522,7 @@ func TestExitCodeWorkerOnceFailed(t *testing.T) {
     {
       "name": "mock-error-envelope",
       "class": "platform_dispatch",
+      "enforcement": "in-process",
       "models": [{"id": "gemini-3.8-flash-high"}],
       "args": %s
     }
