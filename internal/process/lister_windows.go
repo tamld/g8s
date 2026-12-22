@@ -195,7 +195,7 @@ func (l *TasklistLister) ResolveCWD(pid int) string {
 	if err != nil {
 		return ""
 	}
-	defer func() { _ = windows.CloseHandle(h) }()
+	defer windows.CloseHandle(h)
 
 	var pbi processBasicInformation
 	var retLen uint32
