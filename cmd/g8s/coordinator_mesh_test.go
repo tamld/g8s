@@ -45,6 +45,35 @@ func meshCLI(t *testing.T, tier string, args ...string) (testEnvelope, error) {
 	return env, err
 }
 
+func TestCoordinatorMeshCLIDiscovery(t *testing.T) {
+	t.Setenv("G8S_TIER", "F0")
+	t.Setenv("G8S_STRATUM", "")
+	t.Setenv("G8S_MESH_DIR", "")
+	cmd := exec.Command(buildG8sBinary(t), "coordinator", "mesh", "--help")
+	cmd.Env = isolatedEnv()
+	help, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("help: %v %s", err, help)
+	}
+	env, err := meshCLI(t, "F0", "--op", "list")
+	if err != nil {
+		t.Fatalf("list without directory: %v %+v", err, env.Error)
+	}
+	for _, token := range append(mesh.Operations(), "lease_seconds", "900", "required", "incarnation", "timeout_ms") {
+		if !strings.Contains(string(help), token) || !strings.Contains(string(env.Data), token) {
+			t.Errorf("help or list missing %q", token)
+		}
+	}
+	env, err = meshCLI(t, "F0", "--op", "describe", "--input", `{"op":"claim"}`)
+	if err != nil || !strings.Contains(string(env.Data), "context_revision") {
+		t.Fatalf("describe without directory: %v %+v", err, env)
+	}
+	env, err = meshCLI(t, "F0", "--op", "bad")
+	if err == nil || env.Error == nil || !strings.Contains(env.Error.Message, strings.Join(mesh.Operations(), ", ")) {
+		t.Fatalf("unknown operation: %v %+v", err, env)
+	}
+}
+
 func TestCoordinatorMeshCLIF0Gate(t *testing.T) {
 	for _, tier := range []string{"F1", "F2", " f1 "} {
 		t.Run(tier, func(t *testing.T) {
@@ -139,11 +168,14 @@ func TestCoordinatorMeshCLIAndMCPAllOperationsParity(t *testing.T) {
 		{"ack", `{"node_id":"b","incarnation":"j","message_id":"m"}`},
 		{"wait", `{"node_id":"b","incarnation":"j","timeout_ms":0}`},
 		{"claim", `{"node_id":"a","incarnation":"i","task_id":"released","resource":"repo","paths":["one"],"context_revision":0}`},
+		{"renew", `{"node_id":"a","incarnation":"i","task_id":"released","lease_seconds":900}`},
 		{"release", `{"node_id":"a","incarnation":"i","task_id":"released"}`},
 		{"claim", `{"node_id":"b","incarnation":"j","task_id":"accepted","resource":"repo","paths":["two"],"context_revision":0}`},
 		{"accept", `{"node_id":"b","incarnation":"j","task_id":"accepted","context_revision":0,"artifact_ref":"test-result","artifact_sha256":"` + strings.Repeat("a", 64) + `"}`},
 		{"snapshot", `{}`},
 		{"prune", `{"dry_run":true}`},
+		{"list", `{}`},
+		{"describe", `{"op":"claim"}`},
 	}
 	seen := map[string]bool{}
 	for i, step := range steps {

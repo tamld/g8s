@@ -658,6 +658,51 @@ g8s reflex triage \
 
 ## Subcommands — Protocols & Security Introspection
 
+### `g8s coordinator mesh`
+
+Use the F0 coordinator to inspect the available operations and their JSON inputs.
+These commands work without a ledger and do not create one.
+
+```sh
+g8s coordinator mesh --help
+g8s coordinator mesh --op list
+g8s coordinator mesh --op describe --input '{"op":"claim"}'
+```
+
+`list` maps operation names to input schemas under `data`. `describe` returns
+one schema under `data`. Check `required` for mandatory fields and `properties`
+for types, limits and defaults. Unknown fields are rejected by name. Input
+must be a JSON object of at most 16,384 bytes, supplied inline, by file path
+or via `--input -` for stdin. Omitted input defaults to `{}`.
+
+Ledger operations need `--mesh-dir` or `G8S_MESH_DIR`. On a fresh ledger,
+register the node and read the current revision before claiming work.
+
+```sh
+g8s coordinator mesh --mesh-dir ./mesh --op register --input '{"node_id":"a","incarnation":"i1"}'
+g8s coordinator mesh --mesh-dir ./mesh --op snapshot
+g8s coordinator mesh --mesh-dir ./mesh --op claim --input '{"node_id":"a","incarnation":"i1","task_id":"t1","resource":"repo","paths":["src"],"context_revision":0,"lease_seconds":600}'
+g8s coordinator mesh --mesh-dir ./mesh --op renew --input '{"node_id":"a","incarnation":"i1","task_id":"t1","lease_seconds":900}'
+```
+
+**Revision.** Use the snapshot's `data.revision` for `context_revision` in
+`claim` and `accept`. The ledger starts at 0. Only the first successful
+`accept` for a task increments the global revision, by one. Identical
+accept retries, registrations, claims, renewals, releases and messages
+leave it unchanged. A stale revision error includes the current value.
+Read a fresh snapshot and review the accepted work. An older live claim
+cannot be renewed or accepted at the new revision. Release it and claim
+the revised work with a new `task_id`.
+
+**Lease.** For `claim` and `renew`, `lease_seconds` accepts 1 through 900.
+Omitting it or sending zero selects 60 seconds. Long work must renew before
+`data.claim.expires_at` (Unix seconds). Renewal keeps the later of the
+existing expiry and the current time plus the requested lease. Only the
+registered owner with the same incarnation and task ID can renew. Scope
+and revision stay fixed. Expired, released or accepted claims cannot be revived.
+
+---
+
 ### 25. `g8s providers`
 Lists detected AI agent CLI providers and their availability status.
 

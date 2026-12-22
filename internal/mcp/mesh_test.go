@@ -379,8 +379,8 @@ func TestCoordinatorMeshRejectsWorkerAndUnknownArgs(t *testing.T) {
 	t.Run("invalid operation denies", func(t *testing.T) {
 		args := json.RawMessage(`{"mesh_dir":"/tmp/test","operation":"invalid_op","input":{}}`)
 		_, rpcErr := s.coordinatorMeshTool(context.Background(), args)
-		if rpcErr == nil {
-			t.Fatal("expected denial for invalid operation, got nil error")
+		if rpcErr == nil || !strings.Contains(rpcErr.Message, strings.Join(mesh.Operations(), ", ")) {
+			t.Fatalf("missing valid operations: %v", rpcErr)
 		}
 	})
 

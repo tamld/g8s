@@ -169,9 +169,9 @@ matrices (`TestReadOnlyEnforcementDecision`,
 
 1. **`feat(fence): bind claim scope into the worker mutation gate via receipt issuance`**
    Scope: F0 dispatch path orders claim-before-receipt and clips
-   `AllowedPaths` to claim paths with `TTL ≤ lease remaining`; idempotent
-   re-claim renewal wired to the task heartbeat for tasks exceeding the 300s
-   lease cap (claims.go:110); issuance-side validator that a receipt can
+   `AllowedPaths` to claim paths with `TTL ≤ lease remaining`. The task
+   heartbeat renews a live claim for 300s at a time (DELTA-46).
+   An issuance-side validator ensures that a receipt can
    never be minted wider than its claim (closes T5's residual); typed
    `E_CLAIM_FENCE_OUT_OF_SCOPE` / `E_CLAIM_FENCE_STALE` errors surfaced
    through the CLI envelope and `claim_refused_*`-style task events
@@ -210,7 +210,7 @@ matrices (`TestReadOnlyEnforcementDecision`,
 **Harder**
 
 - Every implement dispatch now has an ordering constraint (claim → receipt)
-  and a lease-renewal discipline for tasks longer than 300s; violating it
+  and a lease-renewal discipline before the actual lease expires (900s maximum). Violating it
   fails loudly mid-task by design.
 - Brief authors must keep deliverable paths inside one claim's literal path
   set — the C14 "1 subagent = 1 repo" law becomes mechanically enforced, so
@@ -242,7 +242,7 @@ matrices (`TestReadOnlyEnforcementDecision`,
   insufficient → resource-level serialization (single active claim per
   resource) becomes mandatory, not just overlap checks.
 - If lease renewal on heartbeat proves flaky in practice (fence failing
-  closed mid-task at rates that break workflows), the 300s lease cap must be
+  closed mid-task at rates that break workflows), the 900s lease cap must be
   revisited in DELTA-46 — never by widening the gate.
 - If external-CLI providers gain OS-level sandbox declarations that make
   in-CLI enforcement mechanical, the #777 refusal for that provider class
