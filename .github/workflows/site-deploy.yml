@@ -28,15 +28,14 @@ jobs:
   deploy:
     # H-01 (audit residual): production deploys ONLY from main — a
     # workflow_dispatch from any other ref must never reach production.
-    if: github.ref == 'refs/heads/main' || github.event_name == 'schedule'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # TODO(#983 follow-up, requires repo settings): scope CLOUDFLARE_API_TOKEN
-    # to a GitHub Environment (e.g. `production`) with required reviewers and a
-    # deployment-branch policy restricted to main, then add `environment:
-    # production` here and move the secret into that Environment. Environment
-    # protection rules can only be configured in repo Settings → Environments
-    # (UI/API), not from a workflow file — see PR body for the operator steps.
+    # The `production` Environment accepts deployments from main only. The
+    # Cloudflare secrets still have to move from the repository into it (#1018).
+    environment:
+      name: production
+      url: https://g8s.flowaxon.com
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
