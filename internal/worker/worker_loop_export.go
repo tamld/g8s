@@ -899,6 +899,9 @@ func mustResultJSON(wr workerResult, stdout, stderr string) json.RawMessage {
 	if wr.ProviderDurationSeconds > 0 {
 		envelope["provider_duration_seconds"] = wr.ProviderDurationSeconds
 	}
+	if wr.ExitCode != nil {
+		envelope["exit_code"] = *wr.ExitCode
+	}
 	if stdout != "" {
 		envelope["stdout"] = sanitizeTrack(stdout, "stdout", &altered)
 	}

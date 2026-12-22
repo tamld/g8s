@@ -551,16 +551,10 @@ func (s *Supervisor) collect(
 		wr = applyProviderStderrRefusal(wr, stderrText)
 		// A worker cannot attest its own fence verdict.
 		wr.ClaimFence = nil
-		success := code == 0 && wr.OK
-		if success && strings.TrimSpace(stdoutText) == "" {
-			if apiErr := extractWorkerAPIErrorLine(stderrText); apiErr != "" {
-				wr.OK = false
-				wr.Status = "failed"
-				wr.Reason = apiErr
-				wr.Summary = "CLI agent reported API error on stderr with empty output"
-				success = false
-			}
+		if code == 0 {
+			wr = applyEmptyOutputGate(wr, stdoutText, stderrText, permission)
 		}
+		success := code == 0 && wr.OK
 		if toolPolicyEvidence != nil && toolPolicyEvidence.InvokedCount > 0 {
 			wr.OK = false
 			wr.Status = "contract_violation"
@@ -791,6 +785,8 @@ func (s *Supervisor) collect(
 		}
 
 		wr = ensureFailureReason(wr)
+		childExit := providerExitCode(rawResult, code)
+		wr.ExitCode = &childExit
 		// Perform result validation before finishing attempt
 		resultJSON := mustResultJSON(wr, stdoutText, stderrText)
 		task, _ := s.cp.GetTask(ctx, taskID)

@@ -75,6 +75,7 @@ func TestExternalCLIReadOnlyMutationFailsDiffFirewall(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(opts.Dir, "rogue.txt"), []byte("nope\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		_, _ = opts.Stdout.Write([]byte("inventory complete\n"))
 		return &instantChild{done: done}
 	}
 	task := submitTask(t, env, "ro-cli-dirty", 1, map[string]any{

@@ -439,6 +439,12 @@ type workerResult struct {
 	ContractViolation       json.RawMessage                 `json:"contract_violation,omitempty"`
 	Usage                   *agyUsage                       `json:"usage,omitempty"`
 	ProviderDurationSeconds float64                         `json:"provider_duration_seconds,omitempty"`
+	// ExitCode is the provider process's own exit code (not wrap-exec's).
+	ExitCode *int `json:"exit_code,omitempty"`
+
+	// inferred marks a success derived only from exit code 0: neither the
+	// provider stream nor a result file claimed or described any work.
+	inferred bool
 }
 
 // maxResultFileBytes caps the worker-written result file — a cheap worker-side
