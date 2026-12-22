@@ -321,6 +321,50 @@ func TestInitwizFixturePassesValidator(t *testing.T) {
 	}
 }
 
+func TestProviderEffortStyle(t *testing.T) {
+	for _, style := range []string{"baked-name", "none", "invalid"} {
+		t.Run(style, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "providers.json")
+			data := `{"providers":[{"class":"platform_dispatch","name":"custom","effort_style":"` + style + `","models":[{"id":"m"}]}]}`
+			if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f, err := Load(path)
+			if style == "invalid" {
+				if err == nil {
+					t.Fatal("expected unknown provider effort style to be rejected")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.Providers[0].Models[0].EffortStyle; got != style {
+				t.Errorf("model inherited %q, want %q", got, style)
+			}
+		})
+	}
+}
+
+func TestCLIEffortStyleMatchesSelectedModel(t *testing.T) {
+	p := ProviderEntry{Name: "custom", EffortStyle: EffortStyleNamed, Models: []ModelEntry{
+		{ID: "p/*", EffortStyle: EffortStyleNamed},
+		{ID: "p/fixed", EffortStyle: EffortStyleNone},
+		{ID: "baked-{effort}", EffortStyle: EffortStyleBakedName},
+		{ID: "other-high", EffortStyle: EffortStyleBakedName},
+	}}
+	for model, want := range map[string]string{
+		"p/fixed#high": EffortStyleNone,
+		"baked-medium": EffortStyleBakedName,
+		"other-low":    EffortStyleBakedName,
+		"p/normal":     EffortStyleNamed,
+	} {
+		if got := p.CLIEffortStyle(model); got != want {
+			t.Errorf("%s style = %q, want %q", model, got, want)
+		}
+	}
+}
+
 func TestLoadRejectsUnknownEffortStyle(t *testing.T) {
 	path := writeTemp(t, `{
   "providers": [{

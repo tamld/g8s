@@ -47,11 +47,12 @@ type ProviderEntry struct {
 	AllowUnlistedModels bool              `json:"allow_unlisted_models,omitempty"` // allow arbitrary upstream model IDs (e.g. nvidia/*, openrouter/*) when provider is explicitly targeted
 	DisableQueueExec    bool              `json:"disable_queue_exec,omitempty"`    // opt-out of queue execution for api_call providers
 	Models              []ModelEntry      `json:"models"`
+	EffortStyle         string            `json:"effort_style,omitempty"`
 	Slots               int               `json:"slots,omitempty"`
 
 	// Args optionally declares an operator-defined invocation template for
 	// platform_dispatch binaries that do not speak the g8s dispatch
-	// contract (DELTA-10 R6). Placeholders {prompt}, {model} and {timeout}
+	// contract (DELTA-10 R6). Placeholders {prompt}, {model}, {effort} and {timeout}
 	// are substituted verbatim into the exec argv; templates never
 	// originate from task payloads.
 	Args []string `json:"args,omitempty"`
@@ -362,6 +363,9 @@ func Load(path string) (*File, error) {
 				return nil, fmt.Errorf("provider %d (%s): slots must be >= 1 for api_call entries", i, p.Name)
 			}
 		case classPlatformDispatch:
+			if p.EffortStyle != "" && !IsValidEffortStyle(p.EffortStyle) {
+				return nil, fmt.Errorf("provider %d (%s): unknown effort_style %q", i, p.Name, p.EffortStyle)
+			}
 			if strings.TrimSpace(p.Name) == "" {
 				return nil, fmt.Errorf("provider %d: name is required for platform_dispatch entries", i)
 			}
@@ -373,6 +377,9 @@ func Load(path string) (*File, error) {
 		}
 
 		for j := range p.Models {
+			if p.Class == classPlatformDispatch && p.Models[j].EffortStyle == "" {
+				p.Models[j].EffortStyle = p.EffortStyle
+			}
 			if strings.TrimSpace(p.Models[j].ID) == "" {
 				return nil, fmt.Errorf("provider %d (%s): model %d: id is required", i, p.Name, j)
 			}

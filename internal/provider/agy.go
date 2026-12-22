@@ -158,8 +158,8 @@ func (a *AgyProvider) Spawn(ctx context.Context, spec Spec) (Handle, error) {
 	for _, dir := range spec.AddDirs {
 		args = append(args, "--add-dir", dir)
 	}
-	if spec.Effort != "" && !strings.EqualFold(spec.Effort, "none") {
-		args = append(args, "--effort", spec.Effort)
+	if effort := spec.cliEffort(a.Name()); effort != "" && !strings.EqualFold(effort, "none") {
+		args = append(args, "--effort", effort)
 	}
 	if spec.Env != nil {
 		if v, ok := spec.Env["G8S_SANDBOX"]; ok && v == "1" {

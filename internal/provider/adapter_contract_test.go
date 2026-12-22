@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -158,19 +159,57 @@ type cliAdapterSpec struct {
 	name            string
 	binEnv          string
 	newProvider     func() Provider
-	supportsEffort  bool
+	effortArgs      []string
 	expectReadOnly  string
 	expectWorkModel bool
 }
 
 var allCLIAdapterSpecs = []cliAdapterSpec{
-	{name: "agy", binEnv: "AGY_BIN", newProvider: func() Provider { return NewAgyProvider() }, supportsEffort: true, expectWorkModel: true},
-	{name: "codex", binEnv: "CODEX_BIN", newProvider: func() Provider { return NewCodexProvider() }, expectReadOnly: "read-only", expectWorkModel: true},
+	{name: "agy", binEnv: "AGY_BIN", newProvider: func() Provider { return NewAgyProvider() }, effortArgs: []string{"--effort", "high"}, expectWorkModel: true},
+	{name: "codex", binEnv: "CODEX_BIN", newProvider: func() Provider { return NewCodexProvider() }, effortArgs: []string{"exec", "-c", `model_reasoning_effort="high"`}, expectReadOnly: "read-only", expectWorkModel: true},
 	{name: "claude", binEnv: "CLAUDE_BIN", newProvider: func() Provider { return NewClaudeProvider() }},
-	{name: "opencode", binEnv: "OPENCODE_BIN", newProvider: func() Provider { return NewOpenCodeProvider() }, expectWorkModel: true},
-	{name: "commandcode", binEnv: "COMMANDCODE_BIN", newProvider: func() Provider { return NewCommandCodeProvider() }, supportsEffort: true, expectWorkModel: true},
+	{name: "opencode", binEnv: "OPENCODE_BIN", newProvider: func() Provider { return NewOpenCodeProvider() }, effortArgs: []string{"--model", "p/m#high"}, expectWorkModel: true},
+	{name: "commandcode", binEnv: "COMMANDCODE_BIN", newProvider: func() Provider { return NewCommandCodeProvider() }, effortArgs: []string{"--effort", "high"}, expectWorkModel: true},
 	{name: "qwen", binEnv: "QWEN_BIN", newProvider: func() Provider { return NewQwenProvider() }, expectReadOnly: "plan", expectWorkModel: true},
 	{name: "cursor", binEnv: "CURSOR_BIN", newProvider: func() Provider { return NewCursorProvider() }, expectReadOnly: "plan", expectWorkModel: true},
+}
+
+func TestCLIAdapterEffort(t *testing.T) {
+	bins := buildContractCLIBins(t)
+	for _, cs := range allCLIAdapterSpecs {
+		if cs.effortArgs == nil {
+			continue
+		}
+		t.Run(cs.name, func(t *testing.T) {
+			t.Setenv(cs.binEnv, bins.good[cs.name])
+			checkCLIEffort(t, cs.newProvider(), cs.effortArgs)
+		})
+	}
+}
+
+func checkCLIEffort(t *testing.T, p Provider, want []string) {
+	t.Helper()
+	effDir := makeContractWorkDir(t)
+	t.Setenv("HOME", effDir)
+	t.Setenv("USERPROFILE", effDir)
+	path := filepath.Join(effDir, "providers.json")
+	t.Setenv("G8S_PROVIDERS", path)
+	t.Setenv("G8S_PROVIDERS_CONFIG", "")
+	if err := os.WriteFile(path, []byte(`{"providers":[{"class":"platform_dispatch","name":"agy","models":[{"id":"p/m","effort_style":"named"}]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hEff, err := p.Spawn(context.Background(), Spec{Brief: "[CONTRACT:ONE_SHOT]", Model: "p/m", Effort: "high", WorktreeDir: effDir})
+	if err != nil {
+		t.Fatalf("Spawn effort: %v", err)
+	}
+	if _, err := hEff.Wait(context.Background()); err != nil {
+		t.Fatalf("Wait effort: %v", err)
+	}
+	effArgv := readContractArgv(t, effDir)
+	i := slices.Index(effArgv, want[0])
+	if i < 0 || i+len(want) > len(effArgv) || !slices.Equal(effArgv[i:i+len(want)], want) {
+		t.Fatalf("%s expected %q in argv %q", p.Name(), want, effArgv)
+	}
 }
 
 func makeContractWorkDir(t *testing.T) string {
@@ -532,19 +571,8 @@ func TestOfflineAdapterContractSuite(t *testing.T) {
 			v["tool_calling"] = "UNSUPPORTED"
 
 			// 6. Effort mapping
-			if cs.supportsEffort {
-				effDir := makeContractWorkDir(t)
-				hEff, err := p.Spawn(context.Background(), Spec{Brief: "[CONTRACT:ONE_SHOT]", Effort: "high", WorktreeDir: effDir})
-				if err != nil {
-					t.Fatalf("Spawn effort: %v", err)
-				}
-				if _, err := hEff.Wait(context.Background()); err != nil {
-					t.Fatalf("Wait effort: %v", err)
-				}
-				effArgv := strings.Join(readContractArgv(t, effDir), " ")
-				if !strings.Contains(effArgv, "--effort high") {
-					t.Fatalf("%s expected --effort high in argv %q", cs.name, effArgv)
-				}
+			if cs.effortArgs != nil {
+				checkCLIEffort(t, p, cs.effortArgs)
 				v["effort_mapping"] = "PASS"
 			} else {
 				v["effort_mapping"] = "UNSUPPORTED"
