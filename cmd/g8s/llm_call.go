@@ -207,6 +207,14 @@ func emitWorkerError(startTime time.Time, durationMs int64, msg string) {
 	os.Exit(1)
 }
 
+func llmCallErrorCode(err error) string {
+	var refused *provider.TLSIssuerRefusedError
+	if errors.As(err, &refused) {
+		return provider.CodeTLSIssuerRefused
+	}
+	return cli.CodeRuntime
+}
+
 // runLLMCall executes a direct synchronous LLM call against any configured api_call provider.
 func runLLMCall(args []string) {
 	fs := flag.NewFlagSet("llm-call", flag.ContinueOnError)
@@ -219,6 +227,8 @@ func runLLMCall(args []string) {
 	promptFileFlag := fs.String("prompt-file", "", "read prompt from file")
 	systemFlag := fs.String("system", "", "optional system prompt")
 	timeoutFlag := fs.String("timeout", "90s", "HTTP request timeout")
+	streamFlag := fs.Bool("stream", false, "request an SSE stream and emit the complete answer")
+	idleTimeoutFlag := fs.Duration("idle-timeout", provider.DefaultStreamIdleTimeout, "maximum interval without response bytes with --stream")
 	effortFlag := fs.String("effort", "", "optional reasoning effort level")
 	maxTokensFlag := fs.Int("max-tokens", 0, "optional max output tokens")
 	baseURLFlag := fs.String("base-url", "", "optional direct base URL override")
@@ -352,6 +362,9 @@ func runLLMCall(args []string) {
 	if timeoutDur <= 0 {
 		timeoutDur = 60 * time.Second
 	}
+	if *streamFlag && *idleTimeoutFlag <= 0 {
+		exitUsage("llm-call", "idle-timeout", *traceID, "--idle-timeout must be positive", "Use a duration such as 60s", *jsonl)
+	}
 
 	providersPath := os.Getenv("G8S_PROVIDERS")
 	if providersPath == "" {
@@ -362,8 +375,9 @@ func runLLMCall(args []string) {
 	}
 	var cfgFile *config.File
 	if providersPath != "" {
-		if _, statErr := os.Stat(providersPath); statErr == nil {
-			cfgFile, _ = config.Load(providersPath)
+		cfgFile, err = config.Load(providersPath)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			exitRuntime("llm-call", "", *traceID, cli.CodeInvalid, err, "Check providers.json", *jsonl)
 		}
 	}
 
@@ -375,6 +389,17 @@ func runLLMCall(args []string) {
 			entry = *resolved
 		} else {
 			resolveErr = rErr
+			// A built-in fallback must never drop configured issuer rules.
+			name := *providerFlag
+			if name == "" {
+				name = "9router"
+			}
+			if configured, ok := cfgFile.FindProvider(name); ok && (len(configured.TLSIssuerAllow) > 0 || len(configured.TLSIssuerDeny) > 0) {
+				if *modelFlag != "" {
+					exitUsage("llm-call", "model", *traceID, rErr.Error(), "Choose a configured model", *jsonl)
+				}
+				entry = *configured
+			}
 		}
 	}
 
@@ -491,7 +516,7 @@ func runLLMCall(args []string) {
 	startTime := time.Now()
 
 	var p provider.Provider
-	if strings.EqualFold(entry.Name, "cursor") || strings.EqualFold(entry.Name, "cursor-agent") {
+	if !entry.SupportsDirectExecution() && (strings.EqualFold(entry.Name, "cursor") || strings.EqualFold(entry.Name, "cursor-agent")) {
 		p = provider.NewCursorProvider()
 	} else {
 		p = provider.NewHTTPProviderFromConfig(entry)
@@ -503,6 +528,8 @@ func runLLMCall(args []string) {
 		MaxTokens:    *maxTokensFlag,
 		SystemPrompt: *systemFlag,
 		Timeout:      timeoutDur,
+		Stream:       *streamFlag,
+		IdleTimeout:  *idleTimeoutFlag,
 		TraceID:      *traceID,
 	}
 
@@ -697,7 +724,7 @@ func runLLMCall(args []string) {
 			if isWorkerEnvelope {
 				emitWorkerError(startTime, totalDurationMs, spawnErr.Error())
 			}
-			exitRuntime("llm-call", "", *traceID, cli.CodeRuntime, fmt.Errorf("spawn failed: %w", spawnErr), "", *jsonl)
+			exitRuntime("llm-call", "", *traceID, llmCallErrorCode(spawnErr), fmt.Errorf("spawn failed: %w", spawnErr), "", *jsonl)
 		}
 
 		turnRes, waitErr := handle.Wait(turnCtx)
@@ -725,7 +752,7 @@ func runLLMCall(args []string) {
 			if isWorkerEnvelope {
 				emitWorkerError(startTime, totalDurationMs, waitErr.Error())
 			}
-			exitRuntime("llm-call", "", *traceID, cli.CodeRuntime, fmt.Errorf("call failed: %w", waitErr), "", *jsonl)
+			exitRuntime("llm-call", "", *traceID, llmCallErrorCode(waitErr), fmt.Errorf("call failed: %w", waitErr), "", *jsonl)
 		}
 
 		var turnBlocks []fileBlock

@@ -870,6 +870,10 @@ g8s providers discover --provider 9router --json
 g8s providers eval-combos --provider 9router --timeout 30s --json
 g8s providers evaluate --provider 9router --audit-catalog --max-tokens 512 --json
 
+# Stream the HTTP response and return one JSON result
+g8s llm-call --provider openai --model gpt-4o-mini --prompt "Explain this error" \
+  --stream --idle-timeout 30s --timeout 3m --json
+
 # Bounded multi-turn verify-and-repair loop
 g8s llm-call \
   --provider 9router \
@@ -881,6 +885,16 @@ g8s llm-call \
   --verify-cmd "go test ./internal/pkg/..." \
   --json
 ```
+
+| Flag | Default | Behavior |
+| :--- | :--- | :--- |
+| `--stream` | `false` | Request server-sent events (SSE). The CLI assembles the reply before printing text, emitting one JSON result, or applying files. |
+| `--idle-timeout` | `60s` | With `--stream`, limit the wait for the response and each gap between reads. Any response bytes reset this timer, including partial events. Use a positive duration. |
+| `--timeout` | `90s` | Limit the total time for each call, even while bytes continue to arrive. |
+
+Streaming is opt-in for all protocols. Some OpenAI-compatible servers send reasoning and answer text in separate deltas. The assembled stream can include both, while a JSON reply uses reasoning only as a fallback.
+
+An OpenAI SSE reply must reach `[DONE]` and an Anthropic SSE reply must reach `message_stop`. Early EOF, an error event, or a reply with no usable text fails the call with a non-zero exit. This empty-answer check also applies to ordinary JSON responses. A complete JSON response is accepted if a provider ignores the streaming request.
 
 ---
 

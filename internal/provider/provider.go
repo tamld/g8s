@@ -208,10 +208,11 @@ func DefaultConfigs() []Config {
 
 // state carries mutable per-provider bookkeeping.
 type state struct {
-	cfg      Config
-	sem      chan struct{}
-	inFlight int
-	last     ProviderInfo
+	cfg         Config
+	probeClient *http.Client
+	sem         chan struct{}
+	inFlight    int
+	last        ProviderInfo
 }
 
 // PoolRegistry is the concrete ProviderRegistry for concurrency pooling.
@@ -245,8 +246,9 @@ func NewPoolRegistry(configs []Config, clock func() time.Time, lookPath func(str
 		}
 		cfg.MaxConcurrency = slots
 		r.states[cfg.Name] = &state{
-			cfg: cfg,
-			sem: make(chan struct{}, slots),
+			cfg:         cfg,
+			probeClient: r.httpClient,
+			sem:         make(chan struct{}, slots),
 		}
 	}
 	return r
@@ -298,7 +300,7 @@ func (r *PoolRegistry) probe(ctx context.Context, name string) ProviderInfo {
 			r.mu.Unlock()
 			return info
 		}
-		info.Status = r.probeHTTP(ctx, cfg.HealthProbeURL)
+		info.Status = probeHTTPWithClient(ctx, st.probeClient, cfg.HealthProbeURL)
 		r.mu.Lock()
 		st.last = info
 		r.mu.Unlock()
@@ -388,8 +390,9 @@ func (r *PoolRegistry) LoadProvidersJSON(path string) error {
 			cfg.ArgsTemplate = entry.Args
 		}
 		r.states[entry.Name] = &state{
-			cfg: cfg,
-			sem: make(chan struct{}, cfg.MaxConcurrency),
+			cfg:         cfg,
+			probeClient: NewTLSIssuerPolicy(entry).Client(r.httpClient),
+			sem:         make(chan struct{}, cfg.MaxConcurrency),
 		}
 	}
 	return nil
@@ -441,11 +444,15 @@ func (r *PoolRegistry) SelectForModel(ctx context.Context, modelID string) (stri
 
 // probeHTTP performs the synthetic smoke health check for local daemons.
 func (r *PoolRegistry) probeHTTP(ctx context.Context, url string) HealthStatus {
+	return probeHTTPWithClient(ctx, r.httpClient, url)
+}
+
+func probeHTTPWithClient(ctx context.Context, client *http.Client, url string) HealthStatus {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return StatusUnavailable
 	}
-	resp, err := r.httpClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return StatusUnavailable
 	}
@@ -458,7 +465,7 @@ func (r *PoolRegistry) probeHTTP(ctx context.Context, url string) HealthStatus {
 	if strings.HasSuffix(cleanURL, "/v1") {
 		// Try cleanURL + "/models"
 		if reqModels, err := http.NewRequestWithContext(ctx, http.MethodGet, cleanURL+"/models", nil); err == nil {
-			if respModels, err := r.httpClient.Do(reqModels); err == nil {
+			if respModels, err := client.Do(reqModels); err == nil {
 				defer respModels.Body.Close()
 				if respModels.StatusCode == http.StatusOK {
 					return StatusReady
@@ -468,7 +475,7 @@ func (r *PoolRegistry) probeHTTP(ctx context.Context, url string) HealthStatus {
 		// Try cleanURL root + "/api/health"
 		root := strings.TrimSuffix(cleanURL, "/v1")
 		if reqHealth, err := http.NewRequestWithContext(ctx, http.MethodGet, root+"/api/health", nil); err == nil {
-			if respHealth, err := r.httpClient.Do(reqHealth); err == nil {
+			if respHealth, err := client.Do(reqHealth); err == nil {
 				defer respHealth.Body.Close()
 				if respHealth.StatusCode == http.StatusOK {
 					return StatusReady

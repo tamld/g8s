@@ -49,6 +49,7 @@ type Spec struct {
 	WorktreeDir            string            `json:"worktree_dir,omitempty"`
 	Env                    map[string]string `json:"env,omitempty"`
 	Stream                 bool              `json:"stream,omitempty"`
+	IdleTimeout            time.Duration     `json:"idle_timeout,omitempty"`
 	Tools                  []map[string]any  `json:"tools,omitempty"`
 	ResponseFormat         map[string]any    `json:"response_format,omitempty"`
 	StrictCapabilities     bool              `json:"strict_capabilities,omitempty"`

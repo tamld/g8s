@@ -55,10 +55,35 @@ Each element in the `providers` array is a `ProviderEntry` conforming to the two
 | `class` | `string` | All | Provider class taxonomy. Must be `"platform_dispatch"` or `"api_call"`. | Rejects any value other than `"platform_dispatch"` or `"api_call"`. |
 | `name` | `string` | `platform_dispatch` | Unique provider identifier (e.g., `"agy"`, `"codex"`, `"opencode"`). Used for task routing, worker claim affinity, and result envelopes. | Required (non-empty) for `platform_dispatch`. Optional identifier for `api_call`. |
 | `base_url` | `string` | `api_call` | Base HTTP/REST API endpoint URL for remote model proxy calls. | Required (non-empty) for `api_call`. Ignored for `platform_dispatch`. |
+| `tls_issuer_allow` | `string[]` | Optional for `api_call` | If non-empty, at least one issuer substring must match. | Each string must contain non-whitespace text. |
+| `tls_issuer_deny` | `string[]` | Optional for `api_call` | Refuse any matching issuer, even when allowed. | Each string must contain non-whitespace text. |
 | `auth_env` | `string` | Optional | Name of the environment variable containing authentication credentials (e.g. `OPENAI_API_KEY`). | Emptiness is not rejected during validation; entries with missing env vars degrade to `UNAVAILABLE` during health probes without issuing HTTP requests. |
 | `models` | `array` | All | List of model descriptors supported by this provider. | Must contain at least one model (`len(models) >= 1`). Each item requires an `id` string; `context_window` (integer) is optional. |
 | `slots` | `int` | `api_call` | Maximum concurrent execution capacity for proxy calls. | Must be `>= 1` for `api_call`. Ignored for `platform_dispatch`. |
 | `args` | `array` | Optional | CLI invocation template for `platform_dispatch` binaries that do not conform to native `g8s` flags. | Array of string tokens. Placeholders `{prompt}`, `{model}`, and `{timeout}` are substituted verbatim into the execution argv. Templates never originate from task payloads. |
+
+### TLS issuer checks for HTTP providers
+
+To restrict the certificate issuers accepted by an `api_call` provider, add either or both lists to its entry.
+
+```json
+{
+  "class": "api_call",
+  "name": "example",
+  "base_url": "https://api.example.org/v1",
+  "auth_env": "EXAMPLE_API_KEY",
+  "models": [{"id": "example-model"}],
+  "slots": 1,
+  "tls_issuer_allow": ["Example Trust"],
+  "tls_issuer_deny": ["Inspection CA"]
+}
+```
+
+The client checks the issuer organization and common name on the server's leaf certificate using case-insensitive substring matching. In this example, an issuer named `Example Trust Inspection CA` is refused. Normal certificate chain and hostname verification still apply.
+
+The check runs during the TLS handshake before the client sends credentials. Each provider keeps its own pool of verified connections. Redirects, probes, discovery, and endpoint overrides follow the same rules. With either list non-empty, plain HTTP is refused except on `localhost` and loopback IP addresses. A policy refusal reports `E_TLS_ISSUER_REFUSED` with the issuer or the reason no issuer was available.
+
+For streaming and idle limits, see the [CLI reference](cli-reference.md).
 
 ### Model Descriptor Fields (DELTA-48)
 

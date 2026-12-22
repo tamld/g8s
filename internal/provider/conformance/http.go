@@ -10,6 +10,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/tamld/g8s/internal/provider"
 )
 
 // HTTPTarget describes an OpenAI-compatible HTTP LLM endpoint to probe.
@@ -23,6 +25,7 @@ type HTTPTarget struct {
 	Policy   LivePolicy
 	Client   *http.Client
 	Protocol string
+	issuers  provider.TLSIssuerPolicy
 }
 
 // HTTPOptions tunes HTTP probing.
@@ -154,6 +157,7 @@ func contextClaim(m map[string]any) int {
 // zero-quota GET /models request; live mode adds chat-completion probes.
 func ProbeHTTP(ctx context.Context, t HTTPTarget, opts HTTPOptions) ProviderReport {
 	h := httpProber{t: t, version: "openai-compatible-v1"}
+	h.t.Client = t.issuers.Client(h.client())
 	rep := ProviderReport{
 		Name:       t.Name,
 		Class:      ClassHTTPLLM,
