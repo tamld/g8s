@@ -482,6 +482,11 @@ func isGitRepo(dir string) bool {
 func gitAddWorktree(ctx context.Context, repo, path, branch, base string) error {
 	ctx, cancel := context.WithTimeout(ctx, gitCommandTimeout)
 	defer cancel()
+	// Roll back only what this call creates: a branch or path that was there
+	// before belongs to someone else (#1068).
+	ownsBranch := !gitBranchExists(ctx, repo, branch)
+	_, statErr := os.Lstat(path)
+	ownsPath := os.IsNotExist(statErr)
 	for attempt := 1; ; attempt++ {
 		cmd := exec.CommandContext(ctx, "git", "worktree", "add", "-b", branch, "--", path, base)
 		cmd.Dir = repo
@@ -489,13 +494,13 @@ func gitAddWorktree(ctx context.Context, repo, path, branch, base string) error 
 		if err == nil {
 			return nil
 		}
+		undoFailedWorktreeAdd(ctx, repo, path, branch, ownsPath, ownsBranch)
 		if cause := context.Cause(ctx); cause != nil {
-			return fmt.Errorf("%w: %s", cause, strings.TrimSpace(string(out)))
+			return fmt.Errorf("%w: %s", cause, worktreeAddReason(string(out)))
 		}
 		if attempt > worktreeAddRaceRetries || !isWorktreeAddRace(string(out)) {
-			return fmt.Errorf("%s: %s", err, strings.TrimSpace(string(out)))
+			return fmt.Errorf("%w: %s", err, worktreeAddReason(string(out)))
 		}
-		undoRacedWorktreeAdd(ctx, repo, path, branch)
 	}
 }
 
@@ -510,17 +515,64 @@ func isWorktreeAddRace(out string) bool {
 	return strings.Contains(out, "failed to read") && strings.Contains(out, "commondir")
 }
 
-// undoRacedWorktreeAdd removes what a raced add may have left: the path, its
-// admin entry and the branch. The branch was created by that attempt, since
-// a pre-existing branch fails `-b` with "already exists", not the race.
-func undoRacedWorktreeAdd(ctx context.Context, repo, path, branch string) {
-	_ = os.RemoveAll(path)
-	for _, args := range [][]string{{"worktree", "prune"}, {"branch", "-D", "--", branch}} {
+// gitBranchExists fails closed: if git cannot tell, the branch counts as
+// existing, so a rollback never deletes it.
+func gitBranchExists(ctx context.Context, repo, branch string) bool {
+	cmd := exec.CommandContext(ctx, "git", "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+	cmd.Dir = repo
+	err := cmd.Run()
+	var exit *exec.ExitError
+	return !errors.As(err, &exit) || exit.ExitCode() != 1
+}
+
+// undoFailedWorktreeAdd removes what a failed add left behind: the path, its
+// admin entry and the branch. It outlives a cancelled ctx, because a timeout is
+// one of the failures it has to clean up after.
+func undoFailedWorktreeAdd(ctx context.Context, repo, path, branch string, ownsPath, ownsBranch bool) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), gitCommandTimeout)
+	defer cancel()
+	if ownsPath {
+		_ = os.RemoveAll(path)
+	}
+	cmds := [][]string{{"worktree", "prune"}}
+	if ownsBranch {
+		cmds = append(cmds, []string{"branch", "-D", "--", branch})
+	}
+	for _, args := range cmds {
 		cmd := exec.CommandContext(ctx, "git", args...)
 		cmd.Dir = repo
 		_ = cmd.Run()
 	}
 }
+
+// worktreeAddReason keeps git's error lines and drops the progress meter, which
+// git redraws with bare carriage returns.
+func worktreeAddReason(out string) string {
+	var errs, rest []string
+	for _, line := range strings.FieldsFunc(out, func(r rune) bool { return r == '\n' || r == '\r' }) {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "" || strings.HasPrefix(line, "Updating files:") || strings.HasPrefix(line, "Preparing worktree"):
+		case strings.HasPrefix(line, "error:") || strings.HasPrefix(line, "fatal:"):
+			errs = append(errs, line)
+		default:
+			rest = append(rest, line)
+		}
+	}
+	if len(errs) == 0 {
+		errs = rest
+	}
+	reason := strings.Join(errs[:min(len(errs), maxWorktreeReasonLines)], "; ")
+	if more := len(errs) - maxWorktreeReasonLines; more > 0 {
+		reason += fmt.Sprintf(" (and %d more lines)", more)
+	}
+	if strings.Contains(out, "Filename too long") {
+		reason += " (hint: run `git config core.longpaths true` in the source repo, or use a shorter G8S_STATE_DIR)"
+	}
+	return reason
+}
+
+const maxWorktreeReasonLines = 3
 
 func gitRemoveWorktree(ctx context.Context, repo, path string) error {
 	ctx, cancel := context.WithTimeout(ctx, gitCommandTimeout)

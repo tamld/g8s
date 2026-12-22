@@ -34,7 +34,7 @@ func TestUndoRacedWorktreeAddAllowsRetry(t *testing.T) {
 	if err := gitAddWorktree(ctx, repo, path, branch, "HEAD"); err != nil {
 		t.Fatalf("seed add: %v", err)
 	}
-	undoRacedWorktreeAdd(ctx, repo, path, branch)
+	undoFailedWorktreeAdd(ctx, repo, path, branch, true, true)
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("path survived undo: %v", err)
 	}
