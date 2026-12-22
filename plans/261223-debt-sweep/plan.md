@@ -2,6 +2,8 @@
 
 Status: in progress. Goal: no open issue or pull request without a landed fix or a named owner action.
 
+**Session type**: T2 (execution)
+
 ## Rules
 
 - One concern per pull request. `internal/worker/` never shares a pull request with `cmd/g8s/` or `internal/orchestrator/`.
