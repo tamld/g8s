@@ -136,6 +136,7 @@ func TestRawFileSchemaVariants(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			submitTask(t, env, "schema-"+strings.ReplaceAll(tc.name, " ", "-"), 1, nil)
 			env.runner.factory = func(opts SpawnOptions) Child {
+				_, _ = opts.Stdout.Write([]byte("inventory complete\n"))
 				child := newFakeChild(0)
 				child.finishLater(opts.ResultPath, tc.file, 5*time.Millisecond)
 				return child

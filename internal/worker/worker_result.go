@@ -355,6 +355,40 @@ func applyProviderStderrRefusal(wr workerResult, stderr string) workerResult {
 	return wr
 }
 
+// applyEmptyOutputGate rejects a success that rests on exit code 0 alone while
+// stdout is blank: some provider CLIs print a fatal error on stderr and still
+// exit 0 (#1067). A workspace_write attempt is exempt because its deliverable
+// is the worktree diff, which the diff firewall judges.
+func applyEmptyOutputGate(wr workerResult, stdout, stderr, permission string) workerResult {
+	if !wr.OK || strings.TrimSpace(stdout) != "" {
+		return wr
+	}
+	if apiErr := extractWorkerAPIErrorLine(stderr); apiErr != "" {
+		wr.OK = false
+		wr.Status = "failed"
+		wr.Reason = apiErr
+		wr.Summary = "CLI agent reported API error on stderr with empty output"
+		return wr
+	}
+	if !wr.inferred || permission == "workspace_write" {
+		return wr
+	}
+	wr.OK = false
+	wr.Status = "failed"
+	wr.Reason = "E_WORKER_EMPTY_OUTPUT: provider exited 0 without any output (see stderr)"
+	wr.Summary = "no task evidence produced by the provider process"
+	return wr
+}
+
+// providerExitCode returns the exit code of the provider itself. In wrapper
+// mode the observed code belongs to wrap-exec, whose envelope holds the real one.
+func providerExitCode(rawResult []byte, processCode int) int {
+	if childCode, ok := wrapperEnvelopeExitCode(rawResult); ok {
+		return childCode
+	}
+	return processCode
+}
+
 // ensureFailureReason is the backstop for provider-controlled and dynamically
 // constructed failures. Keep the verdict; explicitly identify missing evidence.
 func ensureFailureReason(wr workerResult) workerResult {
@@ -502,10 +536,11 @@ func readWorkerResultWithMarkers(rawResult []byte, stdoutText string, code int, 
 			}
 		}
 		return workerResult{
-			OK:      true,
-			Status:  "succeeded",
-			Summary: "worker completed execution successfully",
-			Usage:   extractAGYUsage(stdoutText),
+			OK:       true,
+			Status:   "succeeded",
+			Summary:  "worker completed execution successfully",
+			Usage:    extractAGYUsage(stdoutText),
+			inferred: true,
 		}
 	}
 	// Non-zero exit with an error tail: classify precisely for retry policy.
