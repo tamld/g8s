@@ -19,6 +19,7 @@ import (
 	"github.com/tamld/g8s/internal/cli"
 	"github.com/tamld/g8s/internal/config"
 	"github.com/tamld/g8s/internal/dispatch"
+	"github.com/tamld/g8s/internal/policy"
 	"github.com/tamld/g8s/internal/provider"
 	"github.com/tamld/g8s/internal/verifier"
 )
@@ -630,6 +631,7 @@ func runBlindVerify(args []string) {
 	maxTokensFlag := fs.Int("max-tokens", 4096, "maximum output tokens for verifier response")
 	timeoutFlag := fs.String("timeout", "180s", "verification timeout")
 	providerFlag := fs.String("provider", "9router", "provider to use for verification")
+	authorModelFlag := fs.String("author-model", "", "model that produced the diff; a policy can require it")
 	authorFamilyFlag := fs.String("author-family", "", "optional author model family slug (e.g. google, nvidia, anthropic, openai) to enforce disjoint S3-A verification")
 
 	if err := fs.Parse(args); err != nil {
@@ -757,6 +759,14 @@ func runBlindVerify(args []string) {
 		if dErr := validateDisjointVerifierFamily(*authorFamilyFlag, vFam); dErr != nil {
 			exitUsage("blind-verify", "", *traceID, dErr.Error(), "Select a verifier --provider/--model from a vendor family disjoint from --author-family", *jsonl)
 		}
+	}
+
+	if err := policy.Admit(ctx, policy.Request{
+		Entrypoint: "blind-verify", Provider: resolvedProv.Name(), Model: modelID, Role: "verifier",
+		Permission: "supplied_text", Effort: *effortFlag, Prompt: packet.RawGitDiff,
+		AuthorModel: *authorModelFlag, AuthorFamily: *authorFamilyFlag,
+	}); err != nil {
+		exitSubmitError("blind-verify", *traceID, err, "", *jsonl)
 	}
 
 	verdict, vErr := executeBlindVerify(ctx, resolvedProv, packet, modelID, *effortFlag, *maxTokensFlag, timeoutDur, *traceID)

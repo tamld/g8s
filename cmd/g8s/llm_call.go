@@ -28,6 +28,7 @@ import (
 	"github.com/tamld/g8s/internal/fsops"
 	"github.com/tamld/g8s/internal/harness"
 	"github.com/tamld/g8s/internal/pathutil"
+	"github.com/tamld/g8s/internal/policy"
 	"github.com/tamld/g8s/internal/provider"
 	"github.com/tamld/g8s/internal/receipt"
 	"github.com/tamld/g8s/internal/routing"
@@ -482,6 +483,13 @@ func runLLMCall(args []string) {
 		} else {
 			exitUsage("llm-call", "model", *traceID, "model ID must be specified via --model or default_model in providers.json", "Specify --model", *jsonl)
 		}
+	}
+
+	if err := policy.Admit(context.Background(), policy.Request{
+		Entrypoint: "llm-call", Provider: entry.Name, Model: modelID, Role: policy.RoleDirectCall,
+		Permission: "supplied_text", Effort: *effortFlag, Prompt: prompt,
+	}); err != nil {
+		exitSubmitError("llm-call", *traceID, err, "", *jsonl)
 	}
 
 	isWorkerEnvelope := *workerEnvelopeFlag || (!*jsonMode && !*jsonl && os.Getenv("G8S_TASK_ID") != "")

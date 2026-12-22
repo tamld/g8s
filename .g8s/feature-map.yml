@@ -499,6 +499,7 @@ features:
     code_paths:
       - "internal/provider/**"
       - "internal/quota/**"
+      - "internal/policy/**"
       - "internal/config/**"
       - "internal/conv/**"
       - "internal/reflex/**"
@@ -511,6 +512,7 @@ features:
     owned_paths:
       - "internal/provider/**"
       - "internal/quota/**"
+      - "internal/policy/**"
       - "internal/config/**"
       - "internal/conv/**"
       - "internal/reflex/**"
@@ -553,6 +555,7 @@ features:
         - "internal/provider"
         - "internal/provider/conformance"
         - "internal/quota"
+        - "internal/policy"
         - "internal/config"
         - "internal/conv"
         - "internal/reflex"

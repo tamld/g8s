@@ -710,6 +710,9 @@ func (s *Store) SubmitTask(ctx context.Context, req SubmitTaskRequest) (*Task, e
 	if err != nil {
 		return nil, err
 	}
+	if err := admit(ctx, "submit", req, req.Payload); err != nil {
+		return nil, err
+	}
 	now := float64(s.clock().UnixNano()) / 1e9
 
 	tx, err := s.db.BeginTx(ctx, nil)

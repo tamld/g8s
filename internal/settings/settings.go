@@ -29,6 +29,7 @@ var AllowedConfigKeys = map[string]string{
 	"default_model":              "Default target model for dispatch executions",
 	"default_role":               "Default worker role profile for submitted tasks",
 	"default_provider":           "Default target provider for dispatch executions and queue submissions",
+	"policy_file":                "Supervisor policy file checked before every dispatch",
 	"log_level":                  "Verbosity level for daemon and CLI operations (debug, info, warn, error)",
 	"submit_rate_limit_per_hour": "Maximum tasks submitted per hour per actor (0 = unlimited)",
 	"auto_retry_enabled":         "Enable automatic resubmission of transiently failed tasks (default false)",
