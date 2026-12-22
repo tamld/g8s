@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -62,6 +63,56 @@ func writeTemp(t *testing.T, content string) string {
 		t.Fatalf("write temp config: %v", err)
 	}
 	return path
+}
+
+func TestLoadWorkerContext(t *testing.T) {
+	for _, tc := range []struct {
+		name, field string
+		want        []string
+	}{
+		{"absent", ``, nil},
+		{"default", `,"worker_context":{"charter":"charter.md"}`, []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md", ".claude"}},
+		{"empty", `,"worker_context":{"charter":"charter.md","strip":[]}`, []string{}},
+		{"custom", `,"worker_context":{"charter":"charter.md","strip":["INSTRUCTIONS.md"]}`, []string{"INSTRUCTIONS.md"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := writeTemp(t, `{"providers":[{"class":"platform_dispatch","name":"codex","models":[{"id":"m"}]`+tc.field+`}]}`)
+			file, err := Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := file.Providers[0].WorkerContext
+			if tc.want == nil {
+				if ctx != nil {
+					t.Fatalf("unexpected worker context: %+v", ctx)
+				}
+				return
+			}
+			if ctx == nil || ctx.Charter != filepath.Join(filepath.Dir(path), "charter.md") || !slices.Equal(ctx.StripPaths(), tc.want) {
+				t.Fatalf("worker context = %+v, want charter sibling and strip %v", ctx, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoadRejectsInvalidWorkerContext(t *testing.T) {
+	for _, tc := range []struct{ field, want string }{
+		{`{"strip":[]}`, "worker_context.charter"},
+		{`{"charter":"charter.md","strip":["/tmp/AGENTS.md"]}`, "worker_context.strip"},
+		{`{"charter":"charter.md","strip":["C:\\tmp\\AGENTS.md"]}`, "worker_context.strip"},
+		{`{"charter":"charter.md","strip":[".."]}`, "worker_context.strip"},
+		{`{"charter":"charter.md","strip":["../AGENTS.md"]}`, "worker_context.strip"},
+		{`{"charter":"charter.md","strip":["nested/AGENTS.md"]}`, "worker_context.strip"},
+		{`{"charter":"charter.md","strip":["nested\\AGENTS.md"]}`, "worker_context.strip"},
+		{`{"charter":"charter.md","strip":[".git"]}`, "worker_context.strip"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			path := writeTemp(t, `{"providers":[{"class":"platform_dispatch","name":"codex","models":[{"id":"m"}],"worker_context":`+tc.field+`}]}`)
+			if _, err := Load(path); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want %s validation error", err, tc.want)
+			}
+		})
+	}
 }
 
 func TestLoadAcceptsValidMixedClasses(t *testing.T) {

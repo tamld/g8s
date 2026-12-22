@@ -101,6 +101,7 @@ type taskRequest struct {
 	// ToolPolicy configures model tool use ("" | "default" | "none") (#616/#635/#653).
 	ToolPolicy            string `json:"tool_policy,omitempty"`
 	ToolPolicyEvidenceLog string `json:"-"`
+	workerContext         *workerContextEvidence
 
 	// AllowWorkerCommit opts in to harness-side git commit proxy (#822 option 3).
 	AllowWorkerCommit bool `json:"allow_worker_commit,omitempty"`
@@ -736,6 +737,14 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 	var releaseWorktree func(keep bool)
 	var isolatedWorktreeDir string
 	ephemeralReadOnly := needsEphemeralReadOnlyWorktree(req, resolvedTaskProvider.Name)
+	var contextPack *config.WorkerContext
+	if req.Permission == "read_only" || req.Permission == "supplied_text" {
+		contextPack = resolvedTaskProvider.WorkerContext
+		if contextPack != nil {
+			// The pack needs a worktree to edit, also for providers that do not require one.
+			ephemeralReadOnly = true
+		}
+	}
 	useWorktreeIsolation := req.Permission == "workspace_write" || ephemeralReadOnly
 	if useWorktreeIsolation {
 		if err := cleanupFailedWorktree(filepath.Dir(runDir)); err != nil {
@@ -892,6 +901,33 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 			releaseWorktree(keepWorktree)
 		}()
 	}
+	if ephemeralReadOnly && contextPack != nil {
+		evidence, err := applyWorkerContext(isolatedWorktreeDir, contextPack)
+		if err != nil {
+			outWriter.Close()
+			errWriter.Close()
+			outFile.Close()
+			errFile.Close()
+			status, code := "worker_context_setup_failed", "E_WORKER_CONTEXT_SETUP_FAILED"
+			if errors.Is(err, errWorkerContextCharterMissing) {
+				status, code = "worker_context_charter_missing", "E_WORKER_CONTEXT_CHARTER_MISSING"
+			}
+			detail := dispatch.SanitizeOutput(err.Error())
+			if !s.cp.StartTaskContext(ctx, task.TaskID, opts.WorkerID, token) {
+				return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
+			}
+			if _, ferr := s.finishAttempt(task.TaskID, opts.WorkerID, token, controlplane.FinishAttemptParams{
+				Result: mustJSON(map[string]any{
+					"ok": false, "status": status, "code": code, "error": detail, "reason": detail,
+				}),
+				Success: false, Retryable: false, Err: detail,
+			}); ferr != nil {
+				return nil, ferr
+			}
+			return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
+		}
+		req.workerContext = evidence
+	}
 
 	marker := attemptMarker(task.TaskID, task.Attempts)
 	startTime := s.clock()
@@ -986,6 +1022,7 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 			"reason": firstNonEmpty(errMsg, "E_WORKER_SPAWN: worker spawn failed"),
 			"error":  firstNonEmpty(errMsg, "worker spawn failed"),
 		}
+		req.workerContext.attach(resMap)
 		var policyRej *sandbox.PolicyRejectionError
 		if errors.As(spawnErr, &policyRej) {
 			retryable = false

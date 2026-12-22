@@ -59,6 +59,7 @@ Each element in the `providers` array is a `ProviderEntry` conforming to the two
 | `models` | `array` | All | List of model descriptors supported by this provider. | Must contain at least one model (`len(models) >= 1`). Each item requires an `id` string; `context_window` (integer) is optional. |
 | `slots` | `int` | `api_call` | Maximum concurrent execution capacity for proxy calls. | Must be `>= 1` for `api_call`. Ignored for `platform_dispatch`. |
 | `args` | `array` | Optional | CLI invocation template for `platform_dispatch` binaries that do not conform to native `g8s` flags. | Array of string tokens. Placeholders `{prompt}`, `{model}`, and `{timeout}` are substituted verbatim into the execution argv. Templates never originate from task payloads. |
+| `worker_context` | `object` | Optional | Replaces the repository's agent instruction files with a short charter for `read_only` and `supplied_text` attempts: `{"charter": "worker-charter.md", "strip": ["AGENTS.md"]}`. | `charter` is resolved from the directory of the providers file. `strip` accepts top-level names only and defaults to `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude`. The attempt runs in a throwaway worktree, so it sees committed files only. A missing charter fails with `E_WORKER_CONTEXT_CHARTER_MISSING`. |
 
 ### Model Descriptor Fields (DELTA-48)
 
