@@ -599,7 +599,7 @@ chmod +x "$FIXTURE_7/tools/pre_tag.sh"
 (
     cd "$FIXTURE_7"
     git add tools/pre_tag.sh
-    git commit -q -m "chore: add failing pre_tag.sh"
+    git commit -q --allow-empty -m "chore: add failing pre_tag.sh"
     git push -q origin main
 )
 
@@ -679,7 +679,7 @@ chmod +x "$FIXTURE_9/tools/pre_tag.sh"
 (
     cd "$FIXTURE_9"
     git add tools/pre_tag.sh
-    git commit -q -m "chore: add passing pre_tag.sh"
+    git commit -q --allow-empty -m "chore: add passing pre_tag.sh"
     git push -q origin main
 )
 
@@ -720,7 +720,7 @@ chmod +x "$FIXTURE_10/tools/pre_tag.sh"
 (
     cd "$FIXTURE_10"
     git add tools/pre_tag.sh
-    git commit -q -m "chore: add pre_tag.sh"
+    git commit -q --allow-empty -m "chore: add pre_tag.sh"
     git push -q origin main
 )
 
@@ -974,6 +974,39 @@ else
     else
         echo "  ok (exit 0, --allow-offline warning emitted, release completed with --no-push)"
     fi
+fi
+
+# Case 15: --prepare commits the bump and nothing else
+echo "Testing: (15) --prepare bumps files and the site version, creates no tag and pushes nothing"
+FIXTURE_15="$TEST_TMP/fixture_15"
+setup_fixture "$FIXTURE_15" "0.12.0"
+output_15=""
+exit_code_15=0
+output_15=$( (
+    cd "$FIXTURE_15"
+    mkdir -p sites/home
+    echo '<meta name="g8s:version" content="0.10.0">' > sites/home/index.html
+    git add sites && git commit -q -m "site" && git push -q origin main
+    git rev-parse origin/main > "$TEST_TMP/remote_15.before"
+    git checkout -q -b release/0.13.0
+    bash tools/release.sh 0.13.0 --prepare
+) 2>&1 ) || exit_code_15=$?
+if [ "$exit_code_15" -ne 0 ]; then
+    echo "  FAIL: --prepare returned exit code $exit_code_15"
+    echo "$output_15" | sed 's/^/    /'
+    FAILURES=$((FAILURES + 1))
+elif ! (
+    cd "$FIXTURE_15"
+    git show HEAD:sites/home/index.html | grep -q 'content="0.13.0"' &&
+        git show HEAD:cmd/g8s/version.go | grep -q '"0.13.0"' &&
+        [ "$(git rev-list --count main..HEAD)" = 1 ] &&
+        ! git rev-parse -q --verify refs/tags/v0.13.0 >/dev/null &&
+        git fetch -q origin && [ "$(git rev-parse origin/main)" = "$(cat "$TEST_TMP/remote_15.before")" ]
+); then
+    echo "  FAIL: --prepare must commit once, bump the site and leave tags and origin alone"
+    FAILURES=$((FAILURES + 1))
+else
+    echo "  ok (one commit, no tag, no push)"
 fi
 
 # --- summary --------------------------------------------------------------

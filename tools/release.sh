@@ -40,6 +40,8 @@ Arguments:
 Options:
   --dry-run        Show what would be done without making changes
   --no-push        Commit and tag locally but do not push to origin
+  --prepare        Commit the version bump only: no tag, no push. For a protected main,
+                   where the release commit lands through a pull request
   --allow-offline  Deliberately skip the fail-closed origin fetch (offline release
                    prep). Default is fail-closed: a failed `git fetch` aborts the
                    release because the staleness check would degrade to advisory.
@@ -54,6 +56,7 @@ EOF
 }
 
 DRY_RUN=0
+PREPARE=0
 NO_PUSH="${NO_PUSH:-${G8S_RELEASE_NO_PUSH:-0}}"
 ALLOW_OFFLINE="${ALLOW_OFFLINE:-${G8S_RELEASE_ALLOW_OFFLINE:-0}}"
 VERSION_ARG=""
@@ -71,6 +74,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --no-push|--skip-push)
             NO_PUSH=1
+            shift
+            ;;
+        --prepare)
+            PREPARE=1
             shift
             ;;
         --allow-offline)
@@ -141,7 +148,12 @@ fi
 
 # Branch guard: refuse unless on main and up to date with origin
 CURRENT_BRANCH=$(git branch --show-current 2>/dev/null || true)
-if [ "$CURRENT_BRANCH" != "main" ]; then
+if [ "$PREPARE" -eq 1 ]; then
+    if [ -z "$CURRENT_BRANCH" ] || [ "$CURRENT_BRANCH" = "main" ]; then
+        echo -e "${RED}Error: --prepare commits to a release branch. Create one from an up-to-date main first.${NC}" >&2
+        exit 1
+    fi
+elif [ "$CURRENT_BRANCH" != "main" ]; then
     echo -e "${RED}Error: Branch guard: release must be cut from 'main' (currently on '${CURRENT_BRANCH:-detached HEAD}'). Please run from an up-to-date main.${NC}" >&2
     exit 1
 fi
@@ -165,6 +177,9 @@ fi
 
 if git rev-parse --verify -q origin/main >/dev/null 2>&1; then
     LOCAL_MAIN=$(git rev-parse main 2>/dev/null || true)
+    if [ "$PREPARE" -eq 1 ]; then
+        LOCAL_MAIN=$(git rev-parse HEAD) # the release branch must start at origin/main
+    fi
     REMOTE_MAIN=$(git rev-parse origin/main 2>/dev/null || true)
     if [ "$LOCAL_MAIN" != "$REMOTE_MAIN" ]; then
         echo -e "${RED}Error: Local main is not up-to-date with origin/main. Please run from an up-to-date main.${NC}" >&2
@@ -173,7 +188,7 @@ if git rev-parse --verify -q origin/main >/dev/null 2>&1; then
 fi
 
 # Check for uncommitted tracked changes (excluding release-managed files; preserve untracked local scratch)
-RELEASE_FILE_PATTERNS="cmd/g8s/version\.go|CHANGELOG\.md|manifest\.json|internal/mcp/server\.go|packaging/windows/g8s\.nsi|packaging/windows/g8s\.wxs|packaging/chocolatey/tools/chocolateyinstall\.ps1|packaging/winget/manifest\.yaml|packaging/chocolatey/g8s\.nuspec"
+RELEASE_FILE_PATTERNS="cmd/g8s/version\.go|CHANGELOG\.md|manifest\.json|internal/mcp/server\.go|packaging/windows/g8s\.nsi|packaging/windows/g8s\.wxs|packaging/chocolatey/tools/chocolateyinstall\.ps1|packaging/winget/manifest\.yaml|packaging/chocolatey/g8s\.nuspec|sites/home/(index|gate-room)\.html"
 UNCOMMITTED=$(git status --porcelain -uno | grep -v -E "^(M|M | M) (${RELEASE_FILE_PATTERNS})$" || true)
 if [ -n "$UNCOMMITTED" ] && [ "$DRY_RUN" -eq 0 ]; then
     echo -e "${RED}Error: Uncommitted changes detected. Commit or stash first.${NC}" >&2
@@ -187,7 +202,7 @@ if [ -f "tools/pre_tag.sh" ]; then
         echo -e "${YELLOW}Would run pre-tag gates: bash tools/pre_tag.sh${NC}"
     else
         echo -e "${BLUE}Running pre-tag gates (tools/pre_tag.sh)...${NC}"
-        if ! G8S_TARGET_VERSION="$NEW_VERSION" bash tools/pre_tag.sh; then
+        if ! G8S_RELEASE_PREPARE="$PREPARE" G8S_TARGET_VERSION="$NEW_VERSION" bash tools/pre_tag.sh; then
             echo -e "${RED}Error: Pre-tag gates failed. Aborting release.${NC}" >&2
             exit 1
         fi
@@ -292,6 +307,18 @@ else
     echo -e "${YELLOW}Warning: manifest.json not found, skipping manifest update${NC}" >&2
 fi
 
+# The site advertises the latest release; its deployment stops when they differ.
+for page in sites/home/index.html sites/home/gate-room.html; do
+    [ -f "$page" ] || continue
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo -e "${YELLOW}Would update ${page}: g8s:version = \"${NEW_VERSION}\"${NC}"
+    else
+        sed -i.bak -E "s/(<meta name=\"g8s:version\" content=\")[^\"]+/\1${NEW_VERSION}/" "$page"
+        rm -f "${page}.bak"
+        echo -e "${GREEN}✓ Updated ${page}${NC}"
+    fi
+done
+
 # Update packaging templates (best-effort: warn loudly if missing, do not abort)
 if [ -f "packaging/windows/g8s.nsi" ]; then
     if [ "$DRY_RUN" -eq 1 ]; then
@@ -370,7 +397,7 @@ fi
 if [ -f "internal/mcp/server.go" ]; then
     STAGE_FILES+=("internal/mcp/server.go")
 fi
-for pkg_file in "packaging/windows/g8s.nsi" "packaging/windows/g8s.wxs" "packaging/chocolatey/tools/chocolateyinstall.ps1" "packaging/winget/manifest.yaml" "packaging/chocolatey/g8s.nuspec"; do
+for pkg_file in "packaging/windows/g8s.nsi" "packaging/windows/g8s.wxs" "packaging/chocolatey/tools/chocolateyinstall.ps1" "packaging/winget/manifest.yaml" "packaging/chocolatey/g8s.nuspec" "sites/home/index.html" "sites/home/gate-room.html"; do
     if [ -f "$pkg_file" ]; then
         STAGE_FILES+=("$pkg_file")
     fi
@@ -392,6 +419,11 @@ if git diff --cached --quiet; then
     echo -e "${YELLOW}No changes to commit (already at version ${NEW_VERSION})${NC}"
 else
     git commit -m "chore: release ${NEW_VERSION}" -m "Provenance: F0-direct — automated release cut via tools/release.sh"
+fi
+
+if [ "$PREPARE" -eq 1 ]; then
+    echo -e "${GREEN}✓ Release ${NEW_VERSION} prepared. Merge this commit through a pull request, then tag the merged commit on main.${NC}"
+    exit 0
 fi
 
 # Create tag

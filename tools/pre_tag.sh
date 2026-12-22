@@ -104,6 +104,11 @@ check_on_main() {
     log_info "Checking current branch is main..."
     local branch
     branch=$(git rev-parse --abbrev-ref HEAD)
+    # release.sh --prepare works on a branch that starts at origin/main.
+    if [ "${G8S_RELEASE_PREPARE:-0}" = 1 ] && [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]; then
+        log_info "Release branch $branch starts at origin/main"
+        return 0
+    fi
     if [ "$branch" != "main" ]; then
         log_error "Not on main branch (current: $branch)"
         return 1
