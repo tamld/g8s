@@ -572,6 +572,46 @@ Dual-blind convergence synthesis for multiple worker proposal files on the same 
 g8s converge ./proposal-a.md ./proposal-b.md --out ./converged.md
 ```
 
+Use `--records` to combine JSONL results from `swarm verify` without calling a provider or writing Markdown.
+
+```sh
+g8s converge --records a.jsonl b.jsonl --decide majority --json
+```
+
+Every verifier seen in any file is expected for every item. A missing vote counts as held. Repeated item and verifier pairs are a usage error. Use the same item IDs across runs only when the text and source match. Replay trusts the saved evidence checks because the records contain item IDs and quotes, without the full sources.
+
+### 22a. `g8s swarm verify`
+
+Check each item against its source for factual differences. Put one JSON object on each line of `items.jsonl`. Each object must have exactly three non-empty string fields and a unique ID. An empty file is invalid.
+
+```jsonl
+{"id":"A","text":"The gate opens on June 11.","source":"The gate opens on June 10."}
+{"id":"B","text":"Admission is free.","source":"Admission is free."}
+```
+
+```sh
+g8s swarm verify --items items.jsonl \
+  --verifier openai/model-a --verifier gateway/vendor/model-b \
+  --records results.jsonl --decide any-flag --json
+```
+
+Replace the verifier names with configured providers and models. At least one distinct `--verifier provider/model` is required. Only the first slash separates the provider from the model. Policy checks run for all verifiers before dispatch. Use `--author-model` and `--author-family` when required by policy.
+
+Each verifier gets one item and its source per call. Defaults are `--concurrency 4`, `--timeout 120s` per call and `--max-tokens 4096` per response. Set `--effort` to request a reasoning effort. A flag needs a claim with a verbatim quote. Whitespace runs count as one space when checking quotes. A failed call, malformed answer or unsupported quote counts as a held vote.
+
+Both commands support two decision rules.
+
+* `--decide any-flag` (default) flags the item if any valid vote flags it. Otherwise a held vote puts the item on hold. The item passes when all verifiers pass it.
+* `--decide majority` requires more than half of all expected verifiers to agree on pass or flagged. Otherwise the item stays on hold, including ties.
+
+Human output lists flagged and held items, then call, error, token and latency totals. `--json` returns decisions, totals and individual records in the response data. Exit codes are 0 when every item passes, 1 for flags, holds or runtime failures, and 2 for usage errors.
+
+`swarm verify --records PATH` saves one record per item and verifier in input order with file mode `0600`. For example,
+
+```jsonl
+{"item":"A","verifier":"openai/model-a","verdict":"flagged","claims":[{"claim":"The date is June 11.","evidence":"June 10"}],"error":"","latency_ms":300,"input_tokens":120,"output_tokens":35}
+```
+
 ---
 
 ### 23. `g8s sleep` / `g8s wake`
@@ -982,6 +1022,8 @@ An OpenAI SSE reply must reach `[DONE]` and an Anthropic SSE reply must reach `m
 ---
 
 ### 33a. `g8s blind-verify` — Double-Blind Counterexample & Falsification Review (`DELTA-34`, `g8s-blind-verifier`)
+**Breaking change.** `--provider` is required. Commands that relied on the previous default must now pass `--provider 9router` or another configured provider. Omitting it exits with code 2.
+
 Executes the g8s-blind-verifier protocol: strips worker self-report and model identity, presents ONLY SpecContract + Invariants + RawGitDiff + MechanicalTestOutput to a fresh verifier model, and returns structured PASS/FAIL with counterexamples.
 
 ```sh
@@ -1008,7 +1050,7 @@ g8s blind-verify \
 | `--test-output` | `string` | `"PASS"` | Optional path to mechanical test output file (or `-` for stdin) |
 | `--model` | `string` | `"fast-agent"` | Verifier model identifier |
 | `--effort` | `string` | `"low"` | Reasoning effort level for verifier |
-| `--provider` | `string` | `"9router"` | Provider for verifier model |
+| `--provider` | `string` | required | Provider for verifier model |
 | `--author-model` | `string` | `""` | Model that produced the diff; a policy can require it. |
 | `--author-family` | `string` | `""` | Optional author model family slug (`google`, `nvidia`, `anthropic`, `openai`, etc.) to enforce disjoint `S3-A` verification |
 | `--max-tokens` | `int` | `4096` | Max output tokens for verifier response |

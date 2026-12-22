@@ -1,6 +1,8 @@
 # Supervisor policy
 
-A policy file holds the rules that every dispatch must follow. g8s checks them before any work starts, on every path: `g8s submit`, `resubmit`, `ladder advance`, `autopilot`, `llm-call`, `blind-verify`, and the MCP tools `g8s_submit`, `g8s_dispatch` and `g8s_llm_call`.
+A policy file holds the rules that every dispatch must follow. g8s checks them before work starts on `g8s submit`, `resubmit`, `ladder advance`, `autopilot`, `llm-call`, `blind-verify`, `swarm verify`, and the MCP tools `g8s_submit`, `g8s_dispatch` and `g8s_llm_call`.
+
+`swarm verify` checks each verifier once with entrypoint `swarm`, role `verifier` and permission `supplied_text`. The pre-submit hook receives the input JSONL as the prompt. If any verifier is refused, no model calls start.
 
 Measurement commands (`g8s eval`, `g8s providers evaluate` and `g8s providers conformance --live`) are not covered. They call a model to rate it, and need to reach models that the policy does not approve yet.
 

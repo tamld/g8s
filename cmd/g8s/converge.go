@@ -8,6 +8,7 @@ import (
 
 	"github.com/tamld/g8s/internal/cli"
 	"github.com/tamld/g8s/internal/conv"
+	"github.com/tamld/g8s/internal/swarm"
 )
 
 // runConverge takes N solution.md files and produces a synthesized converged.md.
@@ -16,6 +17,8 @@ func runConverge(args []string) {
 	actor, traceID, jsonl, jsonMode := cli.AddCommonFlagsWithDefaults(fs, false)
 	_ = actor
 	outPath := fs.String("out", "converged.md", "path to write synthesized converged markdown output")
+	records := fs.Bool("records", false, "combine verifier JSONL files instead of Markdown proposals")
+	mode := fs.String("decide", "", "record decision mode (any-flag or majority)")
 
 	// Separate flags from positional arguments so flags can appear before or after file paths
 	var flagArgs []string
@@ -24,7 +27,8 @@ func runConverge(args []string) {
 		arg := args[i]
 		if strings.HasPrefix(arg, "-") {
 			flagArgs = append(flagArgs, arg)
-			if (arg == "-out" || arg == "--out" || arg == "-actor" || arg == "--actor" || arg == "-trace-id" || arg == "--trace-id") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			name := strings.TrimLeft(arg, "-")
+			if (name == "out" || name == "actor" || name == "trace-id" || name == "decide") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 				flagArgs = append(flagArgs, args[i+1])
 				i++
 			}
@@ -38,6 +42,19 @@ func runConverge(args []string) {
 	}
 
 	files := append(fs.Args(), fileArgs...)
+	if *records {
+		if len(files) == 0 {
+			exitUsage("converge", "", *traceID, "missing record files", "g8s converge --records a.jsonl [b.jsonl ...]", *jsonl)
+		}
+		if *mode == "" {
+			*mode = swarm.AnyFlag
+		}
+		convergeRecords(files, *mode, *traceID, *jsonMode, *jsonl)
+		return
+	}
+	if *mode != "" {
+		exitUsage("converge", "", *traceID, "--decide requires --records", "g8s converge --records a.jsonl", *jsonl)
+	}
 	if len(files) < 1 {
 		exitUsage("converge", "", *traceID, "usage: g8s converge <solution-1.md> <solution-2.md> ... [--out <converged.md>] [--json]", "Specify at least one solution.md file to synthesize", *jsonl)
 	}

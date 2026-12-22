@@ -283,6 +283,7 @@ g8s/
 │   ├── sleep/ — manages operator away cycles, tracks background execution events, and generates wake-up briefings
 │   ├── state/ — implements pure FSM transition validation and append-only event logging across all g8s lifecycle domains per DEBT-31
 │   ├── supervisor/ — coordinates the fix loop across planning, role enforcement, worker execution, review, and RCA
+│   ├── swarm/ — checks one item per verifier call and combines evidence-backed verdicts
 │   ├── telemetry/ — ingests execution trace events, distills failure patterns, and provides preflight context injection
 │   ├── testenv/ — provides helpers imported only by test files
 │   ├── vault/ — implements a Zero-CGO, decoupled Knowledge Vault for g8s utilizing SQLite FTS5 with BM25 ranking to index and retrieve Tri-Anchor contextual distillation records

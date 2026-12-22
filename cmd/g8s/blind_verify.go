@@ -441,6 +441,31 @@ func validateDisjointVerifierFamily(authorFamily, verifierFamily string) error {
 	return nil
 }
 
+func callVerifier(ctx context.Context, p provider.Provider, spec provider.Spec) (provider.Receipt, error) {
+	if _, isHTTP := p.(*provider.OpenAIProvider); !isHTTP {
+		dir, _, cleanup, err := dispatch.SetupToolPolicyNoneWorkspace()
+		if err != nil {
+			return provider.Receipt{}, fmt.Errorf("setup tool-denied verifier workspace: %w", err)
+		}
+		defer cleanup()
+		spec.WorktreeDir = dir
+		spec.AddDirs = []string{dir}
+		spec.Env = map[string]string{"G8S_SANDBOX": "1"}
+	}
+	handle, err := p.Spawn(ctx, spec)
+	if err != nil {
+		return provider.Receipt{}, fmt.Errorf("spawn verifier failed: %w", err)
+	}
+	res, err := handle.Wait(ctx)
+	if err != nil {
+		return res, fmt.Errorf("verifier call failed: %w", err)
+	}
+	if res.ExitCode != 0 || res.Status != "COMPLETED" {
+		return res, fmt.Errorf("verifier status %q (exit %d)", res.Status, res.ExitCode)
+	}
+	return res, nil
+}
+
 func executeBlindVerify(
 	ctx context.Context,
 	httpProv provider.Provider,
@@ -518,29 +543,10 @@ Respond with a JSON object matching:
 			Timeout:   timeout,
 			TraceID:   traceID,
 		}
-		var cleanup func()
-		if _, isHTTP := httpProv.(*provider.OpenAIProvider); !isHTTP {
-			hookDir, _, cl, wsErr := dispatch.SetupToolPolicyNoneWorkspace()
-			if wsErr != nil {
-				return BlindVerdict{}, fmt.Errorf("setup tool-denied verifier workspace: %w", wsErr)
-			}
-			cleanup = cl
-			spec.WorktreeDir = hookDir
-			spec.AddDirs = []string{hookDir}
-			spec.Env = map[string]string{"G8S_SANDBOX": "1"}
-		}
-		if cleanup != nil {
-			defer cleanup()
-		}
-
 		start := time.Now()
-		handle, err := httpProv.Spawn(ctx, spec)
+		res, err := callVerifier(ctx, httpProv, spec)
 		if err != nil {
-			return BlindVerdict{}, fmt.Errorf("spawn verifier failed: %w", err)
-		}
-		res, err := handle.Wait(ctx)
-		if err != nil {
-			return BlindVerdict{}, fmt.Errorf("verifier call failed: %w", err)
+			return BlindVerdict{}, err
 		}
 		v, err := parseBlindVerdict(res.Stdout)
 		if err != nil {
@@ -630,7 +636,7 @@ func runBlindVerify(args []string) {
 	effortFlag := fs.String("effort", "low", "reasoning effort level for verifier (default: low)")
 	maxTokensFlag := fs.Int("max-tokens", 4096, "maximum output tokens for verifier response")
 	timeoutFlag := fs.String("timeout", "180s", "verification timeout")
-	providerFlag := fs.String("provider", "9router", "provider to use for verification")
+	providerFlag := fs.String("provider", "", "required verifier provider (for example, --provider 9router)")
 	authorModelFlag := fs.String("author-model", "", "model that produced the diff; a policy can require it")
 	authorFamilyFlag := fs.String("author-family", "", "optional author model family slug (e.g. google, nvidia, anthropic, openai) to enforce disjoint S3-A verification")
 
@@ -638,7 +644,10 @@ func runBlindVerify(args []string) {
 		if errors.Is(err, flag.ErrHelp) {
 			os.Exit(0)
 		}
-		exitUsage("blind-verify", "", *traceID, err.Error(), "usage: g8s blind-verify [--base origin/main] [--spec <path>|--spec-text <text>] [--test-output <path>] [--author-family <slug>] [--json]", *jsonl)
+		exitUsage("blind-verify", "", *traceID, err.Error(), "usage: g8s blind-verify --provider <name> [--base origin/main] [--spec <path>|--spec-text <text>] [--test-output <path>] [--author-family <slug>] [--json]", *jsonl)
+	}
+	if strings.TrimSpace(*providerFlag) == "" {
+		exitUsage("blind-verify", "", *traceID, "--provider is required", "Example: g8s blind-verify --provider 9router --model fast-agent", *jsonl)
 	}
 
 	timeoutDur, err := time.ParseDuration(*timeoutFlag)

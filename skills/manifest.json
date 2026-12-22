@@ -45,7 +45,7 @@
       "risk_level": "medium",
       "evidence_level": "runtime_required",
       "description": "Double-blind counterexample & falsification review operating exclusively on BlindReviewPacket (SpecContract + Invariants + RawGitDiff + MechanicalTestOutput), stripping worker self-report and model identity to defeat reviewer sycophancy.",
-      "args_syntax": "g8s blind-verify --spec <path> --invariants <list> --diff <path> --test-output <path> [--json]"
+      "args_syntax": "g8s blind-verify --provider <name> --spec <path> --invariants <list> --diff <path> --test-output <path> [--json]"
     },
     {
       "name": "g8s-red-prove",

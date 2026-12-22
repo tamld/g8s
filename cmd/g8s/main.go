@@ -217,6 +217,8 @@ func main() {
 		runMigrate(os.Args[2:])
 	case "converge":
 		runConverge(os.Args[2:])
+	case "swarm":
+		runSwarm(os.Args[2:])
 	case "sleep":
 		runSleep(os.Args[2:])
 	case "wake":

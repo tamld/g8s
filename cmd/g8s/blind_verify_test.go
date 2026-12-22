@@ -16,6 +16,14 @@ import (
 	"github.com/tamld/g8s/internal/provider"
 )
 
+func TestBlindVerifyRequiresProvider(t *testing.T) {
+	_, run := verifierCLI(t)
+	out := run(2, "blind-verify", "--diff", "missing.diff")
+	if !strings.Contains(out, "--provider ") {
+		t.Fatalf("missing provider example: %s", out)
+	}
+}
+
 func TestParseBlindVerdict(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -308,6 +316,9 @@ func TestBlindVerify_PlatformDispatchAdapter(t *testing.T) {
 	}
 	if !cliProv.hasHooks {
 		t.Fatalf("expected isolated tool-denied workspace with .agents/hooks.json, got %q", cliProv.lastSpec.WorktreeDir)
+	}
+	if _, err := os.Stat(cliProv.lastSpec.WorktreeDir); !os.IsNotExist(err) {
+		t.Fatalf("expected verifier workspace cleanup, got %v", err)
 	}
 	if cliProv.lastSpec.Env["G8S_SANDBOX"] != "1" {
 		t.Fatalf("expected G8S_SANDBOX=1 on CLI blind verifier, got %+v", cliProv.lastSpec.Env)
