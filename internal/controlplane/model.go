@@ -467,8 +467,6 @@ type SubmitTaskRequest struct {
 	MaxOutputSize int64 `json:"max_output_size,omitempty"`
 	// OutputSchema is a JSON Schema (Draft 7) for validating result structure
 	OutputSchema json.RawMessage `json:"output_schema,omitempty"`
-	// PolicyFile is checked in addition to the policies of the process.
-	PolicyFile string `json:"-"`
 }
 
 // TaskResult carries the worker outcome recorded by CompleteTask.

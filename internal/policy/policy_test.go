@@ -147,7 +147,7 @@ func TestAdmitUsesEveryConfiguredPolicy(t *testing.T) {
 	if err := Admit(context.Background(), req); err != nil {
 		t.Fatalf("loose policy: %v", err)
 	}
-	if got := ruleOf(Admit(context.Background(), req, strict)); got != RuleModel {
+	if got := ruleOf(Admit(WithFile(context.Background(), strict), req)); got != RuleModel {
 		t.Fatalf("extra policy: %q", got)
 	}
 	setting, err := json.Marshal(map[string]string{"policy_file": strict})

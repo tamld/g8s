@@ -278,15 +278,29 @@ func Files() ([]string, error) {
 	return append(files, path), nil
 }
 
-// Admit checks a request against every policy of this process and any extra
-// policy files. Without a policy everything is admitted. A policy that cannot
+type extraFileKey struct{}
+
+// WithFile adds a policy file for the calls that use the returned context. The
+// path travels in the context because requests are decoded from HTTP bodies: a
+// remote caller must not be able to name a file on this machine.
+func WithFile(ctx context.Context, path string) context.Context {
+	if strings.TrimSpace(path) == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, extraFileKey{}, path)
+}
+
+// Admit checks a request against every policy of this process and the one added
+// with WithFile. Without a policy everything is admitted. A policy that cannot
 // be read refuses everything.
-func Admit(ctx context.Context, req Request, extra ...string) error {
+func Admit(ctx context.Context, req Request) error {
 	files, err := Files()
 	if err != nil {
 		return refuse(RulePolicyFile, "%v", err)
 	}
-	files = append(files, extra...)
+	if path, ok := ctx.Value(extraFileKey{}).(string); ok {
+		files = append(files, path)
+	}
 	slices.Sort(files)
 	for _, file := range slices.Compact(files) {
 		p, err := Load(file)

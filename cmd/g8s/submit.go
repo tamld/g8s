@@ -22,6 +22,7 @@ import (
 	"github.com/tamld/g8s/internal/dispatch"
 	"github.com/tamld/g8s/internal/harness"
 	"github.com/tamld/g8s/internal/lane"
+	"github.com/tamld/g8s/internal/policy"
 	"github.com/tamld/g8s/internal/premise"
 	"github.com/tamld/g8s/internal/receipt"
 	"github.com/tamld/g8s/internal/routing"
@@ -899,7 +900,7 @@ func runSubmit(args []string) {
 		parentIDPtr = parentTaskID
 	}
 
-	task, err := store.SubmitTask(context.Background(), controlplane.SubmitTaskRequest{
+	task, err := store.SubmitTask(policy.WithFile(context.Background(), *policyFlag), controlplane.SubmitTaskRequest{
 		IdempotencyKey: *key,
 		ParentTaskID:   parentIDPtr,
 		Priority:       *priority,
@@ -910,7 +911,6 @@ func runSubmit(args []string) {
 		Permission:     *permission,
 		Timeout:        *timeout,
 		AddDirs:        dirs,
-		PolicyFile:     *policyFlag,
 	})
 	if err != nil {
 		exitSubmitError("submit", *traceID, err, "Failed to submit task", *jsonl)

@@ -57,16 +57,12 @@ func admit(ctx context.Context, entrypoint string, req SubmitTaskRequest, payloa
 			Prompt:       p.Prompt,
 		}
 	}
-	var extra []string
-	if req.PolicyFile != "" {
-		extra = append(extra, req.PolicyFile)
-	}
 	worker, fields := build(true), build(false)
-	if err := policy.Admit(ctx, worker, extra...); err != nil {
+	if err := policy.Admit(ctx, worker); err != nil {
 		return err
 	}
 	if reflect.DeepEqual(worker, fields) {
 		return nil
 	}
-	return policy.Admit(ctx, fields, extra...)
+	return policy.Admit(ctx, fields)
 }
