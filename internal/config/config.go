@@ -43,6 +43,8 @@ type ProviderEntry struct {
 	BaseURL             string            `json:"base_url,omitempty"`
 	BaseURLEnv          string            `json:"base_url_env,omitempty"` // optional env var overriding base_url at runtime (e.g. "NINEROUTER_URL")
 	AuthEnv             string            `json:"auth_env,omitempty"`
+	TLSIssuerAllow      TLSIssuerList     `json:"tls_issuer_allow,omitempty"`
+	TLSIssuerDeny       TLSIssuerList     `json:"tls_issuer_deny,omitempty"`
 	Headers             map[string]string `json:"headers,omitempty"`               // optional static HTTP headers
 	AllowUnlistedModels bool              `json:"allow_unlisted_models,omitempty"` // allow arbitrary upstream model IDs (e.g. nvidia/*, openrouter/*) when provider is explicitly targeted
 	DisableQueueExec    bool              `json:"disable_queue_exec,omitempty"`    // opt-out of queue execution for api_call providers
@@ -89,6 +91,24 @@ func BuiltinPlatformProviders() []ProviderEntry {
 // SupportsDirectExecution reports whether the provider can be called directly (api_call class).
 func (p ProviderEntry) SupportsDirectExecution() bool {
 	return p.Class == classAPICall
+}
+
+// TLSIssuerList rejects explicit nulls so malformed rules cannot disable checks.
+type TLSIssuerList []string
+
+func (list *TLSIssuerList) UnmarshalJSON(data []byte) error {
+	var values []string
+	if err := json.Unmarshal(data, &values); err != nil || values == nil {
+		return errors.New("tls_issuer_allow and tls_issuer_deny must be string lists")
+	}
+	for i, value := range values {
+		values[i] = strings.TrimSpace(value)
+		if values[i] == "" {
+			return errors.New("tls_issuer_allow and tls_issuer_deny require non-empty strings")
+		}
+	}
+	*list = values
+	return nil
 }
 
 // EffectiveBaseURL returns the resolved base URL, checking BaseURLEnv first.
@@ -338,6 +358,9 @@ func Load(path string) (*File, error) {
 		return nil, fmt.Errorf("parse provider config: %w", err)
 	}
 	for i, p := range f.Providers {
+		if p.Class != classAPICall && (p.TLSIssuerAllow != nil || p.TLSIssuerDeny != nil) {
+			return nil, fmt.Errorf("provider %d (%s): tls_issuer_allow and tls_issuer_deny require an api_call provider", i, p.Name)
+		}
 		if p.EffectiveEnforcement() != EnforcementExternalCLI && p.EffectiveEnforcement() != EnforcementInProcess {
 			return nil, fmt.Errorf("provider %d (%s): unknown enforcement %q (want external-cli or in-process)", i, p.Name, p.Enforcement)
 		}

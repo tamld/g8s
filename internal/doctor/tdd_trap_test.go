@@ -302,3 +302,23 @@ func TestWithLocalMock(t *testing.T) {
 		t.Errorf("expected locks-impl-detail for unknownObj.internalConnStatus, got %+v", pitfalls)
 	}
 }
+
+func TestCheckTDDPitfallsQualifiedTypes(t *testing.T) {
+	dir := t.TempDir()
+	for name, code := range map[string]string{
+		"conf.go":          "package conf\n\ntype Config struct{ Name string }\n",
+		"inside_test.go":   "package conf\n\nimport \"crypto/tls\"\n\nfunc use() { _ = tls.Config{RootCAs: nil} }\n",
+		"external_test.go": "package conf_test\n\nimport \"example.com/conf\"\n\nfunc use() { _ = conf.Config{Ghost: 1} }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(code), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pitfalls, err := CheckTDDPitfalls(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pitfalls) != 1 || pitfalls[0].Symbol != "Config.Ghost" {
+		t.Fatalf("want only Config.Ghost, got %+v", pitfalls)
+	}
+}

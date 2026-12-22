@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/tamld/g8s/internal/config"
+	"github.com/tamld/g8s/internal/provider"
 )
 
 // Options configures a full conformance run.
@@ -53,6 +54,7 @@ func DefaultHTTPTargets(cfg *config.File) []HTTPTarget {
 				BaseURL:  e.EffectiveBaseURL(),
 				AuthEnv:  e.AuthEnv,
 				Headers:  e.Headers,
+				issuers:  provider.NewTLSIssuerPolicy(e),
 				Model:    model,
 				Policy:   policy,
 				Protocol: e.EffectiveProtocol(),

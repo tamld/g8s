@@ -18,6 +18,24 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func TestIssuerPolicyLoad(t *testing.T) {
+	for _, tc := range []struct {
+		class, field string
+	}{
+		{"api_call", `"tls_issuer_allow":[""]`},
+		{"api_call", `"tls_issuer_allow":null`},
+		{"api_call", `"tls_issuer_deny":[null]`},
+		{"api_call", `"tls_issuer_deny":["ok","  "]`},
+		{"platform_dispatch", `"tls_issuer_allow":["Test CA"]`},
+		{"platform_dispatch", `"tls_issuer_deny":[]`},
+	} {
+		raw := fmt.Sprintf(`{"providers":[{"class":%q,"name":"test","base_url":"https://example.org","slots":1,"allow_unlisted_models":true,%s}]}`, tc.class, tc.field)
+		if _, err := Load(writeTemp(t, raw)); err == nil || !strings.Contains(err.Error(), "tls_issuer") {
+			t.Errorf("expected issuer validation error for %s, got %v", raw, err)
+		}
+	}
+}
+
 func TestProviderEnforcement(t *testing.T) {
 	for _, tt := range []struct {
 		name, field, want string

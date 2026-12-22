@@ -13,6 +13,21 @@ import (
 	"github.com/tamld/g8s/internal/config"
 )
 
+func TestProbeHTTPRespectsIssuerPolicy(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("conformance request bypassed issuer policy")
+	}))
+	defer srv.Close()
+	targets := DefaultHTTPTargets(&config.File{Providers: []config.ProviderEntry{{
+		Name: "test", Class: "api_call", BaseURL: srv.URL, TLSIssuerAllow: []string{"unmatched issuer"},
+	}}})
+	targets[0].Client = srv.Client()
+	report := ProbeHTTP(t.Context(), targets[0], HTTPOptions{})
+	if probe, ok := report.Probe(ProbeP0); !ok || !strings.Contains(probe.Reason, "E_TLS_ISSUER_REFUSED") {
+		t.Fatalf("expected refused probe, got %+v", probe)
+	}
+}
+
 func TestProbeHTTPStaticAndLive(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
