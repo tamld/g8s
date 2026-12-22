@@ -81,6 +81,7 @@ func CanonicalCommandContracts() []CommandContract {
 		{Name: "feature", Stratum: "S2/O-Plane", EnvelopeKinds: []string{"feature"}, Description: "Declarative feature map validation and blast radius routing (g8s feature verify|inspect|list)"},
 		{Name: "lesson", Stratum: "S2", EnvelopeKinds: []string{"lesson"}, Description: "Record and query operational lessons (g8s lesson record|list)"},
 		{Name: "feedback", Stratum: "S2", EnvelopeKinds: []string{"feedback"}, Description: "Record supervisor feedback and escalation outcomes (g8s feedback ...)"},
+		{Name: "quota", Stratum: "S2", EnvelopeKinds: []string{"quota"}, Description: "Show used quota per provider window and gate a job on it (g8s quota [--gate codex:5h:95 --need 10])"},
 		{Name: "ladder", Stratum: "S2", EnvelopeKinds: []string{"ladder"}, Description: "Quality-ladder failure classification and escalation (g8s ladder status|advance|gauges)"},
 		{Name: "fleet", Stratum: "S1/S2/O-Plane", EnvelopeKinds: []string{"fleet"}, Description: "Cross-repository git & release hygiene scanner (g8s fleet status [--dir <workspace>])"},
 		{Name: "charter", Stratum: "S1/S2/O-Plane", EnvelopeKinds: []string{"charter", "portfolio"}, Description: "Orthogonal Stratum Federation charter lifecycle & O-Plane portfolio (g8s charter issue|verify|revoke|complete|list|portfolio)"},

@@ -239,6 +239,8 @@ func main() {
 		runLesson(os.Args[2:])
 	case "feedback":
 		runFeedback(os.Args[2:])
+	case "quota":
+		runQuota(os.Args[2:])
 	case "ladder":
 		runLadder(os.Args[2:])
 	case "fleet":

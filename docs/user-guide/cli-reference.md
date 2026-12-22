@@ -1423,6 +1423,37 @@ g8s help submit
 
 ---
 
+### 53. `g8s quota`
+Shows how much of each subscription window a provider CLI has used, and answers whether a job may start. It reads local files, public price lists and the provider's own usage command. It never reads a credential.
+
+```sh
+# Every provider
+g8s quota
+
+# May a job that costs about 10 points of the 5-hour window start below a ceiling of 95%?
+g8s quota --gate codex:5h:95 --need 10
+```
+
+| Provider | Source | Trust |
+| :--- | :--- | :--- |
+| `codex` | Newest `rate_limits` event in the session files. `codex exec --ephemeral` writes none. | `exact` |
+| `agy` | `agy usage` | `exact` |
+| `opencode` | Local message ledger multiplied by the public Go price list. The 5-hour window is trailing. | `estimate` |
+| `commandcode` | No headless source. | `none` |
+
+| Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--provider` | `string` | all | Comma-separated providers to read. |
+| `--gate` | `string` | `""` | `<provider>:<window>:<max_pct>`; window is `5h`, `weekly` or `monthly`. |
+| `--need` | `float` | `0` | Expected cost of the job in points of that window. The gate is open only if used + need fits below the ceiling. |
+| `--max-age` | `duration` | `15m` | Oldest provider sample a gate accepts. |
+
+Exit codes: `0` go or snapshot printed, `1` stop, `2` usage error. A missing source, an unknown window and a sample older than `--max-age` are all a stop.
+
+Environment: `OPENCODE_GO_PLAN` (default `go`), and `OPENCODE_GO_RENEW_DAY`, the day of the month the plan renews. Without the renewal day there is no `monthly` window for opencode.
+
+---
+
 ## Standalone 1-Liner Installation
 
 Install or upgrade `g8s` directly via curl:
