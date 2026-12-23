@@ -228,14 +228,25 @@ if [ "$MANIFEST_VERSION" != "$VERSION_GO" ]; then
     fail "manifest.json version mismatch: field 'version' ($MANIFEST_VERSION) does not match cmd/g8s/version.go ($VERSION_GO)"
 fi
 
-if [ "$MANIFEST_TAG" != "v$LATEST_TAG" ]; then
+# A release prepared through a pull request names its tag before the tag exists,
+# because the tag must point at the merged commit (docs/RELEASE_SOP.md). Only the
+# exact state release.sh --prepare writes is accepted.
+PREPARED=false
+if [ "$CMP" -gt 0 ] && [ "$MANIFEST_TAG" = "v$VERSION_GO" ] && [ "$MANIFEST_COMMIT" = "see-g8s-version-ldflags" ] &&
+    [[ "$MANIFEST_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    PREPARED=true
+fi
+
+if [ "$PREPARED" = false ] && [ "$MANIFEST_TAG" != "v$LATEST_TAG" ]; then
     fail "manifest.json latest_release.tag mismatch: field 'latest_release.tag' ($MANIFEST_TAG) does not match latest git tag (v$LATEST_TAG)"
 fi
 
 TAG_COMMIT=$(git rev-list -n1 "v$LATEST_TAG" 2>/dev/null || true)
 TAG_DATE=$(git show -s --format=%cs "v$LATEST_TAG^{commit}" 2>/dev/null || true)
 HEAD_COMMIT=$(git rev-parse HEAD 2>/dev/null || true)
-if [ -z "$TAG_COMMIT" ] || [ -z "$TAG_DATE" ]; then
+if [ "$PREPARED" = true ]; then
+    warn "release v$VERSION_GO is prepared but not tagged; tag the merged commit on main"
+elif [ -z "$TAG_COMMIT" ] || [ -z "$TAG_DATE" ]; then
     warn "tag v$LATEST_TAG not resolvable in this checkout (shallow?)"
 else
     TAG_COMMIT_SHORT="${TAG_COMMIT:0:7}"
