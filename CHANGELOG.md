@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-23
+
 0.27.2 was tagged on a commit outside `main`, so the release gate stopped it and no files were published. Its changes ship here for the first time.
 
 ### Security
