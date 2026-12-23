@@ -628,6 +628,7 @@ func TestTrustBoundaries_TrackedFileVerification(t *testing.T) {
 		"internal/premise/*",
 		"internal/provider/conformance/*",
 		"cmd/g8s/deliver.go",
+		"cmd/g8s/s0.go",
 		"scripts/install.sh",
 	}
 
@@ -659,6 +660,7 @@ func TestTrustBoundaries_TrackedFileVerification(t *testing.T) {
 		"internal/premise/premise.go",
 		"internal/provider/conformance/store.go",
 		"cmd/g8s/deliver.go",
+		"cmd/g8s/s0.go",
 		"scripts/install.sh",
 		"cmd/g8s/**",
 	}
