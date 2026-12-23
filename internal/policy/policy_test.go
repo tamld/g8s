@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tamld/g8s/internal/testenv"
+
 	"github.com/tamld/g8s/internal/pathutil"
 	"github.com/tamld/g8s/internal/quota"
 )
@@ -33,7 +35,7 @@ func TestMain(m *testing.M) {
 	case "hang":
 		time.Sleep(time.Minute)
 	}
-	os.Exit(m.Run())
+	testenv.Main(m)
 }
 
 const testPolicy = `{"version":1,

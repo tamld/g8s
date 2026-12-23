@@ -1,6 +1,6 @@
 # Debt sweep, December 2026
 
-Status: in progress. Goal: no open issue or pull request without a landed fix or a named owner action.
+Status: code landed and released in 0.28.0; two owner actions are open (#975, #1018). Goal: no open issue or pull request without a landed fix or a named owner action.
 
 **Session type**: T2 (execution)
 
@@ -30,8 +30,12 @@ Status: in progress. Goal: no open issue or pull request without a landed fix or
 | Swarm verification | #1091 | One item per call, any-flag |
 | Submit policy | #1092 | Declarative policy for CLI and MCP |
 | Deploy environment | #1018 | Environment gate in the workflow; moving the secret is an owner action |
-| Trust root custody | #975 | Provisioning is an owner action |
+| Trust root custody | #975, #1116 | `g8s s0 keygen` and `approve`; provisioning is an owner action |
+| Test isolation | #1120 | Tests leave the operator's state alone |
 
 ## Closeout
 
 Update the changelog and roadmap, release, then run the released binary on a real host.
+
+Done on 2026-12-23: the released 0.28.0 binary ran a contained task on a real Windows host. That run found the early
+agent list, and the full local test run found the state leak. Both are fixed after 0.28.0.

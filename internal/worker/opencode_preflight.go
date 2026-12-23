@@ -77,11 +77,12 @@ func runOpenCodePreflight(ctx context.Context, opts *SpawnOptions, providerArgv 
 	if opts.Timeout > 0 {
 		timeout = min(timeout, opts.Timeout)
 	}
-	raw, err := probeOpenCodeAgents(ctx, prep, opts.Argv, program, opts.Dir, timeout)
-	if err != nil {
-		return verdict, fmt.Errorf("run OpenCode debug agents: %w", err)
-	}
-	return sandbox.ResolveOpenCodePermissions(raw, agent)
+	// One deadline covers every read of the list.
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return sandbox.ProbeOpenCodePermissions(agent, func() ([]byte, error) {
+		return probeOpenCodeAgents(ctx, prep, opts.Argv, program, opts.Dir)
+	})
 }
 
 type openCodeAgentOutput struct {
@@ -96,7 +97,7 @@ func (out *openCodeAgentOutput) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func probeOpenCodeAgents(ctx context.Context, prep *sandbox.PreparedLaunch, workerArgv, program []string, dir string, timeout time.Duration) ([]byte, error) {
+func probeOpenCodeAgents(ctx context.Context, prep *sandbox.PreparedLaunch, workerArgv, program []string, dir string) ([]byte, error) {
 	// Sandbox backends prepend their launcher to the original command. Reuse
 	// that prefix and the prepared environment for the diagnostic invocation.
 	prefix := len(prep.Argv) - len(workerArgv)
@@ -105,8 +106,6 @@ func probeOpenCodeAgents(ctx context.Context, prep *sandbox.PreparedLaunch, work
 	}
 	argv := append(slices.Clone(prep.Argv[:prefix]), program...)
 	argv = append(argv, "debug", "agents", "--standalone")
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = dir, prep.Env
 	cmd.WaitDelay = 250 * time.Millisecond

@@ -39,8 +39,36 @@ func ScrubAmbientDelegationEnv() error {
 	return nil
 }
 
+// Main is the TestMain of a package that can reach the operator's g8s state. It
+// runs the tests without delegation values and with an empty home.
+func Main(m interface{ Run() int }) {
+	code, err := runIsolated(m.Run)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "TestMain: %v\n", err)
+		code = max(code, 1)
+	}
+	os.Exit(code)
+}
+
+func runIsolated(run func() int) (int, error) {
+	if err := ScrubAmbientDelegationEnv(); err != nil {
+		return 1, err
+	}
+	home, err := UseEmptyHome()
+	if err != nil {
+		return 1, err
+	}
+	code := run()
+	if err := os.RemoveAll(home); err != nil {
+		// Windows keeps a file locked while a child process is still ending.
+		fmt.Fprintf(os.Stderr, "[warn] testenv: %v\n", err)
+	}
+	return code, nil
+}
+
 // UseEmptyHome points the process at an empty home directory, so no test reads
-// or copies the developer's own CLI configuration and credentials. It keeps the
+// or copies the developer's own CLI configuration and credentials, or writes to
+// their g8s state. A state directory set by the developer is dropped. It keeps the
 // Go caches, which default to directories under the home. The caller removes
 // the returned directory after the tests.
 func UseEmptyHome() (string, error) {
@@ -57,12 +85,23 @@ func UseEmptyHome() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	env := map[string]string{"HOME": home, "USERPROFILE": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config")}
+	env := map[string]string{
+		"HOME": home, "USERPROFILE": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"),
+		// g8s keeps its state here. Tests used to add rows to the developer's own.
+		"XDG_STATE_HOME": filepath.Join(home, ".local", "state"),
+		"XDG_DATA_HOME":  filepath.Join(home, ".local", "share"),
+		"LOCALAPPDATA":   filepath.Join(home, "AppData", "Local"),
+	}
 	for i, key := range goKeys {
 		env[key] = values[i]
 	}
 	for key, value := range env {
 		if err := os.Setenv(key, value); err != nil {
+			return "", err
+		}
+	}
+	for _, key := range []string{"G8S_STATE_DIR", "G8S_DB"} {
+		if err := os.Unsetenv(key); err != nil {
 			return "", err
 		}
 	}

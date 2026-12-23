@@ -90,6 +90,7 @@ func TestConfigureMCPBranches(t *testing.T) {
 }
 
 func TestRunVerificationTaskFullSuccess(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", "") // it would win over the home below
 	tempHome := t.TempDir()
 	binPath := filepath.Join(tempHome, "g8s")
 	_ = os.WriteFile(binPath, []byte("#!/bin/sh\n"), 0o755)

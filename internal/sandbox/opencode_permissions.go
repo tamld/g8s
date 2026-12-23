@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,6 +69,28 @@ func NewOpenCodeVerdict(agent string) OpenCodeVerdict {
 	}
 }
 
+var errOpenCodeAgentMissing = errors.New("agent missing from debug output")
+
+const openCodeListTries = 3
+
+// ProbeOpenCodePermissions evaluates the agent list that list returns. A busy
+// host sometimes gets a list from before opencode loaded its agents, so an
+// empty list, or one without the agent, is read again. Anything else is final,
+// and the verdict stays "refuse" until a list proves otherwise.
+func ProbeOpenCodePermissions(agent string, list func() ([]byte, error)) (OpenCodeVerdict, error) {
+	for try := 1; ; try++ {
+		raw, err := list()
+		if err != nil {
+			return NewOpenCodeVerdict(agent), fmt.Errorf("run opencode debug agents: %w", err)
+		}
+		verdict, err := ResolveOpenCodePermissions(raw, agent)
+		early := errors.Is(err, errOpenCodeAgentMissing) || len(bytes.TrimSpace(raw)) == 0
+		if !early || try == openCodeListTries {
+			return verdict, err
+		}
+	}
+}
+
 // ResolveOpenCodePermissions evaluates the output of "opencode debug agents".
 func ResolveOpenCodePermissions(raw []byte, agent string) (OpenCodeVerdict, error) {
 	verdict := NewOpenCodeVerdict(agent)
@@ -88,7 +111,7 @@ func ResolveOpenCodePermissions(raw []byte, agent string) (OpenCodeVerdict, erro
 		}
 	}
 	if selected == nil {
-		return verdict, errors.New("agent missing from debug output")
+		return verdict, errOpenCodeAgentMissing
 	}
 	if selected.Permissions == nil {
 		return verdict, errors.New("agent has no permission rule list")

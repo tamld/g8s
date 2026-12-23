@@ -14,14 +14,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tamld/g8s/internal/testenv"
+
 	"github.com/tamld/g8s/internal/pathutil"
 	"github.com/tamld/g8s/internal/state"
 	_ "modernc.org/sqlite"
 )
 
 func TestMain(m *testing.M) {
-	os.Unsetenv("G8S_TIER")
-	os.Exit(m.Run())
+	testenv.Main(m)
 }
 
 func newTestStore(t *testing.T) (*Store, string) {
