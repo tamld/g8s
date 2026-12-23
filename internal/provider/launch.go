@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -110,16 +111,15 @@ func checkOpenCodeRules(argv []string, dir string, env []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), openCodeRulesTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, program[0], append(program[1:], "debug", "agents", "--standalone")...)
-	cmd.Dir, cmd.Env = dir, env
-	cmd.WaitDelay = time.Second
-	configureSysProcAttr(cmd)
-	cmd.Cancel = func() error { return killProcessGroup(cmd.Process.Pid) }
-	out, err := cmd.Output()
-	if err != nil {
-		return codedError(codeOpenCodePermission, "opencode debug agents: %w", err)
-	}
-	verdict, err := sandbox.ResolveOpenCodePermissions(out, agent)
+	args := append(slices.Clone(program[1:]), "debug", "agents", "--standalone")
+	verdict, err := sandbox.ProbeOpenCodePermissions(agent, func() ([]byte, error) {
+		cmd := exec.CommandContext(ctx, program[0], args...)
+		cmd.Dir, cmd.Env = dir, env
+		cmd.WaitDelay = time.Second
+		configureSysProcAttr(cmd)
+		cmd.Cancel = func() error { return killProcessGroup(cmd.Process.Pid) }
+		return cmd.Output()
+	})
 	if err != nil {
 		return codedError(codeOpenCodePermission, "%w", err)
 	}

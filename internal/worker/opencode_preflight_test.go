@@ -203,6 +203,7 @@ func TestRunOnceOpenCodePermissionPreflight(t *testing.T) {
 		{name: "malformed output", provider: "opencode", permission: "read_only", binary: launcher, mode: "malformed", reason: "decode agent list", debug: true, open: allOpenCodeTestActions},
 		{name: "command failure", provider: "opencode", permission: "read_only", binary: launcher, mode: "failure", reason: "exit status", debug: true, open: allOpenCodeTestActions},
 		{name: "command timeout", provider: "opencode", permission: "read_only", binary: launcher, mode: "timeout", reason: "deadline exceeded", debug: true, open: allOpenCodeTestActions},
+		{name: "every read shares the deadline", provider: "opencode", permission: "read_only", binary: launcher, mode: "slow-missing", reason: "deadline exceeded", debug: true, open: allOpenCodeTestActions},
 		{name: "workspace write skips", provider: "opencode", permission: "workspace_write", binary: alias, run: true},
 		{name: "other provider skips", provider: "agy", permission: "read_only", binary: launcher, run: true},
 	}
@@ -349,7 +350,10 @@ func runOpenCodeTestHelper() int {
 	case "timeout":
 		time.Sleep(time.Minute)
 		return 4
-	case "leaky", "missing":
+	case "leaky", "missing", "slow-missing":
+		if os.Getenv("G8S_TEST_OPENCODE_MODE") == "slow-missing" {
+			time.Sleep(3 * time.Second)
+		}
 		raw, err := os.ReadFile(os.Getenv(openCodeTestFixtureEnv))
 		if err != nil {
 			return 2
