@@ -98,6 +98,7 @@ func TestRunProviders_JSONEnvelope(t *testing.T) {
 }
 
 func TestOrchestrate_ProviderFlagBackwardCompatibility(t *testing.T) {
+	t.Chdir(initGitRepo(t)) // orchestrate adds branches to the repository it runs in
 	t.Setenv("G8S_DB", t.TempDir()+"/test.db")
 	origCtor := orchestratorWorkerCtor
 	defer func() { orchestratorWorkerCtor = origCtor }()

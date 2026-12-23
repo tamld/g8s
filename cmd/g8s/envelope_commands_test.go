@@ -43,12 +43,30 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "TestMain: %v\n", err)
 		os.Exit(1)
 	}
+	before := agyBranches()
 	code := m.Run()
+	for branch := range agyBranches() {
+		if !before[branch] {
+			fmt.Fprintf(os.Stderr, "TestMain: a test created %s in this checkout; run it in initGitRepo\n", branch)
+			code = max(code, 1)
+		}
+	}
 	_ = os.RemoveAll(home)
 	if sharedBinDir != "" {
 		_ = os.RemoveAll(sharedBinDir)
 	}
 	os.Exit(code)
+}
+
+// agyBranches lists the worker branches of the checkout that holds this package.
+// Tests left more than a hundred of them in developers' clones.
+func agyBranches() map[string]bool {
+	out, _ := exec.Command("git", "for-each-ref", "--format=%(refname:short)", "refs/heads/agy/").Output()
+	branches := map[string]bool{}
+	for _, branch := range strings.Fields(string(out)) {
+		branches[branch] = true
+	}
+	return branches
 }
 
 func TestMain_ScrubsAmbientDelegationEnv(t *testing.T) {

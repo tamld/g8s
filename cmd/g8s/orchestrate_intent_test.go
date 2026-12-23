@@ -455,6 +455,7 @@ func TestOrchestrateAICJSONCleanDiff(t *testing.T) {
 }
 
 func TestRunOrchestrateCLIIntentJSON(t *testing.T) {
+	t.Chdir(initGitRepo(t)) // orchestrate adds branches to the repository it runs in
 	origCtor := orchestratorWorkerCtor
 	defer func() { orchestratorWorkerCtor = origCtor }()
 	orchestratorWorkerCtor = func() orchestrator.Worker { return &trackingStubWorker{} }
@@ -479,6 +480,7 @@ func TestRunOrchestrateCLIIntentJSON(t *testing.T) {
 }
 
 func TestRunOrchestrateCLIIntentPlainText(t *testing.T) {
+	t.Chdir(initGitRepo(t)) // orchestrate adds branches to the repository it runs in
 	origCtor := orchestratorWorkerCtor
 	defer func() { orchestratorWorkerCtor = origCtor }()
 	orchestratorWorkerCtor = func() orchestrator.Worker { return &trackingStubWorker{} }
@@ -500,6 +502,7 @@ func TestRunOrchestrateCLIIntentPlainText(t *testing.T) {
 }
 
 func TestRunOrchestrateCLIFromFile(t *testing.T) {
+	t.Chdir(initGitRepo(t)) // orchestrate adds branches to the repository it runs in
 	origCtor := orchestratorWorkerCtor
 	defer func() { orchestratorWorkerCtor = origCtor }()
 	orchestratorWorkerCtor = func() orchestrator.Worker { return &trackingStubWorker{} }
@@ -523,6 +526,7 @@ func TestRunOrchestrateCLIFromFile(t *testing.T) {
 }
 
 func TestRunOrchestrateAICCLI(t *testing.T) {
+	t.Chdir(initGitRepo(t)) // orchestrate adds branches to the repository it runs in
 	origCtor := orchestratorWorkerCtor
 	defer func() { orchestratorWorkerCtor = origCtor }()
 	orchestratorWorkerCtor = func() orchestrator.Worker { return &trackingStubWorker{} }
