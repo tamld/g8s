@@ -2,7 +2,7 @@
 !include "LogicLib.nsh"
 
 !ifndef VERSION
-  !define VERSION "0.27.2"
+  !define VERSION "0.28.0"
 !endif
 
 !ifndef INPUT_DIR

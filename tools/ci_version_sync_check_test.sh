@@ -165,8 +165,8 @@ run_test_without_output \
 # (b) live VERSION matches git tag and passes cleanly
 LIVE_VER="$(grep -E '^\s*Version\s*=' "$REPO_ROOT/cmd/g8s/version.go" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
 run_test_with_output \
-    "(b) live $LIVE_VER matches git tag and passes cleanly" 0 \
-    "VERSION ($LIVE_VER) matches latest git tag" \
+    "(b) live $LIVE_VER matches the git tag, or is a prepared release, and passes" 0 \
+    "VERSION ($LIVE_VER) \(matches\|is ahead of\) latest git tag" \
     bash "$CHECK_SCRIPT"
 
 # (c) fixture: rc.10 > rc.9 must not report drift (exit 0, warn ahead)
@@ -431,6 +431,36 @@ run_test_with_output \
     "(r2) chocolatey extra non-canonical statement still fails check" 1 \
     "statement after Install-ChocolateyZipPackage" \
     bash "$CHECK_SCRIPT" --root "$FIXTURE_CHOCO_GUARD_BAD"
+
+# A release prepared by release.sh --prepare passes before its tag exists. Any other
+# manifest that names a missing tag still fails.
+prepared_case() {
+    local name="$1" code="$2" pattern="$3" tag="$4" commit="$5" date="$6"
+    local dir="$FIXTURE_ROOT/prepared_$RANDOM$RANDOM"
+    setup_fixture_repo "$dir" "0.28.0" "0.27.2"
+    cat > "$dir/manifest.json" <<EOF
+{
+  "version": "0.28.0",
+  "latest_release": {
+    "tag": "$tag",
+    "commit": "$commit",
+    "date": "$date"
+  }
+}
+EOF
+    git -C "$dir" commit -qam "manifest"
+    run_test_with_output "$name" "$code" "$pattern" bash "$CHECK_SCRIPT" --root "$dir"
+    # Once the tag exists on this commit, the strict check applies again.
+    if [ "$code" -eq 0 ]; then
+        git -C "$dir" tag "v0.28.0"
+        git -C "$dir" commit -q --allow-empty -m "later commit"
+        run_test_with_output "$name, later commit after the tag" 1 "must be updated" bash "$CHECK_SCRIPT" --root "$dir"
+    fi
+}
+prepared_case "prepared release passes before the tag" 0 "prepared but not tagged" "v0.28.0" "see-g8s-version-ldflags" "2026-12-23"
+prepared_case "missing tag with a real commit fails" 1 "latest_release.tag mismatch" "v0.28.0" "abc1234" "2026-12-23"
+prepared_case "missing tag of another version fails" 1 "latest_release.tag mismatch" "v0.29.0" "see-g8s-version-ldflags" "2026-12-23"
+prepared_case "prepared release without a date fails" 1 "latest_release.tag mismatch" "v0.28.0" "see-g8s-version-ldflags" ""
 
 if [ "$FAILURES" -gt 0 ]; then
     echo ""
