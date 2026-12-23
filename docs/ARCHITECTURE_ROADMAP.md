@@ -86,7 +86,8 @@ The evolution of g8s is tracked across time-ordered phases, OpenSpec deltas, Git
 | **7** | **Zero-Trust Hardening, Stratum Federation & Spec-Kit SSoT v2** | DELTA-26..33 (Fail-Closed Isolation, Output Schema, Orthogonal Stratum Federation `S0..S3 + O-Plane`)<br>DELTA-43..45 (Provider Conformance, Spec-Kit 8 Living Domains, 5-Axis Kaizen Scorecard, Dual-Path Cursor & Access-Audit Log) | #441, #648, #655..#659, #677..#683 | #647, #654, #674..#676 | **Done** |
 | **8** | **Interop Mesh, Reach Layer, Containment Fence & Declarative Model Adoption** | DELTA-46 (Peer Coordinator Ledger & RT-MESH v1.1)<br>DELTA-47 (Reach Layer)<br>DELTA-48 (Declarative Model Adoption & Adapter-Neutral Control Plane) | #699, #704, #780, #813, #893, #894, #902, #905..#907 | #700..#702, #800..#809, #904, #908 | **Done** |
 | **9** | **Trust Compliance, Release Gates & Adversarial Hardening** | TRUST compliance wave, Context Authority Firewall, post-build artifact validation | #971..#989, #1018..#1023 | #1024..#1059 | **Done** |
-| **10** | **Worker Containment & Supervisor Rules as Code** | Disposable provider homes, MCP refusal, supervisor policy, quota gates, swarm verification, outcome ledger | #1068..#1076, #1089..#1092, #1107 | #1077..#1082, #1088, #1099, #1101, #1113 | **Done** |
+| **10** | **Worker Containment & Supervisor Rules as Code** | Disposable provider homes, MCP refusal, supervisor policy, quota gates, swarm verification, outcome ledger | #1068..#1076, #1089..#1092, #1107 | #1077..#1082, #1088, #1099, #1101, #1113, #1117, #1118, #1119 | **Done** |
+| **11** | **Evidence-Driven Operation** | Worker reports with fixed fields (not done, residual risk, notes for the next session); cheap model first and escalation after a failed check; repeated runs before a scorecard changes a route | - | - | Planned |
 
 ### Complete PR Mapping Index
 
