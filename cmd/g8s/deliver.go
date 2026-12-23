@@ -446,6 +446,12 @@ func runDeliver(args []string) {
 			"All modified files must be covered by receipt allowed_paths", *jsonl)
 	}
 
+	sources, _ := deliverPathSets(candidates, deletedCandidates, copyOps, renameOps)
+	if err := checkRegularSources(deliverableDir, sources); err != nil {
+		exitRuntime("deliver", "", *traceID, cli.CodeDenied, err,
+			"g8s delivers regular files only. Remove the link from the worktree, or create it yourself", *jsonl)
+	}
+
 	if *s0RequestFlag != "" {
 		req, err := buildS0Request(taskID, deliverableDir, candidates, deletedCandidates, copyOps, renameOps, verifiedOK, task.Result)
 		if err == nil {
@@ -994,6 +1000,26 @@ func deliverPathSets(candidates, deleted []string, copyOps []deliverCopyOp, rena
 		remove = append(remove, op.oldPath)
 	}
 	return apply, remove
+}
+
+// checkRegularSources refuses links in the worktree. The worker chose where they
+// point, and deliver would read the target with the operator's rights.
+func checkRegularSources(dir string, paths []string) error {
+	for _, rel := range paths {
+		current := dir
+		parts := strings.Split(filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel))), "/")
+		for i, part := range parts {
+			current = filepath.Join(current, part)
+			info, err := os.Lstat(current)
+			if err != nil {
+				return fmt.Errorf("check deliverable file %s: %w", rel, err)
+			}
+			if last := i == len(parts)-1; (last && !info.Mode().IsRegular()) || (!last && !info.IsDir()) {
+				return fmt.Errorf("%s is not a regular file in the worktree: %s is a link or special file", rel, strings.Join(parts[:i+1], "/"))
+			}
+		}
+	}
+	return nil
 }
 
 // buildS0Request describes the exact delivery for the human who may sign it.

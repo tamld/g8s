@@ -133,6 +133,7 @@ var DefaultTrustBoundaries = []string{
 	"internal/premise/*",
 	"internal/provider/conformance/*",
 	"cmd/g8s/deliver.go",
+	"cmd/g8s/s0.go",
 	"scripts/install.sh",
 }
 
