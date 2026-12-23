@@ -3,12 +3,12 @@
   "name": "g8s",
   "display_name": "g8s (The Gatekeepers)",
   "tagline": "A Lightweight, Zero-Trust Process Execution & Capability Harness for AI Agent CLI Workers",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "go_version": "1.26.12",
   "latest_release": {
-    "tag": "v0.28.0",
-    "commit": "88d617d",
-    "date": "2026-12-23"
+    "tag": "v0.29.0",
+    "commit": "see-g8s-version-ldflags",
+    "date": "2026-12-24"
   },
   "license": "MIT",
   "repository": "https://github.com/tamld/g8s",
