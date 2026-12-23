@@ -16,46 +16,24 @@ signature, target paths, artifact/checks digests, TTL and single-use nonce.
 
 ## 2. Provision (once per machine)
 
-Key files live in the state dir (`~/.local/state/g8s/`), hex-encoded
-(`parsePublicKeyHex` expects exactly 64 hex chars for the public key):
+Run this yourself in a terminal. In Git Bash on Windows, use PowerShell or `winpty`:
 
 ```bash
-STATE="${G8S_STATE_DIR:-$HOME/.local/state/g8s}"
-mkdir -p "$STATE" && chmod 700 "$STATE"
-
-cat > /tmp/s0keygen.go <<'GO'
-package main
-
-import (
-    "crypto/ed25519"
-    "crypto/rand"
-    "encoding/hex"
-    "fmt"
-    "os"
-)
-
-func main() {
-    pub, priv, err := ed25519.GenerateKey(rand.Reader)
-    if err != nil {
-        panic(err)
-    }
-    if err := os.WriteFile(os.Args[1], []byte(hex.EncodeToString(priv)), 0o600); err != nil {
-        panic(err)
-    }
-    if err := os.WriteFile(os.Args[2], []byte(hex.EncodeToString(pub)), 0o600); err != nil {
-        panic(err)
-    }
-    fmt.Println("s0 keypair written:", os.Args[1], os.Args[2])
-}
-GO
-
-go run /tmp/s0keygen.go "$STATE/s0-human.key" "$STATE/s0-human.pub" && rm /tmp/s0keygen.go
-chmod 600 "$STATE/s0-human.key" "$STATE/s0-human.pub"
+g8s s0 keygen
 ```
 
-> **Known gap (follow-up candidate)**: there is no `g8s keys provision-s0` CLI
-> yet — provisioning is the manual snippet above. Tracking: the runbook's
-> companion issue (doctor-hint / provisioner command).
+It asks for a passphrase (at least 12 characters) and writes two files to the
+state dir (`~/.local/state/g8s/`): `s0-human.key`, encrypted with the passphrase
+(PBKDF2-SHA256, AES-256-GCM), and `s0-human.pub`. It refuses to replace either.
+
+The passphrase is the real protection. A coordinator runs under your account and
+can read the key file, but cannot sign without the passphrase. Do not type it
+into a terminal that an agent controls, and do not store it where an agent can
+read it.
+
+This does not protect against a coordinator that replaces the `g8s` or `git`
+program under your account, or records your keystrokes. If that matters, sign on
+an account or machine the coordinator cannot reach.
 
 Verify disjointness from the F0 key and provisioning state:
 
@@ -85,24 +63,24 @@ Verify disjointness from the F0 key and provisioning state:
 2. The operator reviews the concrete diff — approval is granted to an exact
    artifact: target paths + artifact digest + checks digest (all bound in the
    attestation, `internal/harness/trust_root.go:471-483`).
-3. A signed `S0ApprovalAttestation` JSON is produced (nonce, window ≤24h,
-   digest binding) and passed to `g8s deliver --s0-approval <file>`.
+   `g8s deliver <task-id> --s0-request request.json` writes that description and
+   delivers nothing.
+3. The operator signs it in a terminal:
+   `g8s s0 approve --request request.json --approved-by <name> --out approval.json`.
+   Run it in the checkout that will receive the delivery. The command takes one
+   snapshot of the files, prints its changes against `HEAD`, and signs that snapshot
+   after the operator types `approve` and the passphrase. The coordinator then runs
+   `g8s deliver <task-id> --s0-approval approval.json`.
 4. `deliver` verifies: signature → expiry window → clock skew → exact
    path-set equality → digest equality → **nonce consumed last** (single-use,
    `FileS0NonceStore`).
 
-> **Known gap (follow-up candidate)**: no CLI signs the attestation today —
-> `SignS0Approval` (`internal/signing/s0_keys.go:49`) is exercised only by
-> doctor self-tests. Until the provisioner/signer command exists, producing a
-> real attestation requires a small Go snippet calling
-> `SignS0Approval(priv, fields...)` with the canonical field order from
-> `s0ApprovalCanonicalFields` (`trust_root.go:471-483`).
-
 ## 5. Revocation / rotation
 
 There is no server-side revocation list: **revocation = key replacement**.
-1. Generate a new keypair (§2) under a temp name, verify disjointness, then:
-   `mv s0-human.key.new s0-human.key && mv s0-human.pub.new s0-human.pub`.
+1. Move `s0-human.key` and `s0-human.pub` out of the state dir, then run
+   `g8s s0 keygen` (§2). A key made with the older manual snippet has no
+   passphrase; `g8s s0 approve` refuses it, so rotate it the same way.
 2. In-flight approvals signed by the old key fail verification immediately at
    the next `deliver` (public-key pinning is per-file, checked at every use).
    In-flight tasks holding only receipts/charters (F0-signed) are unaffected.

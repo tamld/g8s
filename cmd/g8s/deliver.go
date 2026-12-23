@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,6 +69,7 @@ func runDeliver(args []string) {
 	allowUnverifiedOverride := fs.Bool("allow-unverified-override", false, "allow F0 override to deliver unverified or rejected tasks (requires --override-reason)")
 	overrideReason := fs.String("override-reason", "", "mandatory audit rationale when --allow-unverified-override is used")
 	s0ApprovalFlag := fs.String("s0-approval", "", "path to signed S0 Human Principal approval JSON (required when delivering TCB paths)")
+	s0RequestFlag := fs.String("s0-request", "", "write an unsigned S0 approval request to this file and stop without delivering")
 	s0PubKeyFlag := fs.String("s0-pubkey", "", "path to pinned S0 Human Ed25519 public key file (default: <stateDir>/s0-human.pub or G8S_S0_PUBKEY_PATH)")
 
 	// Allow flags to appear before or after positional task-id
@@ -77,7 +79,7 @@ func runDeliver(args []string) {
 		arg := args[i]
 		if strings.HasPrefix(arg, "-") {
 			flagArgs = append(flagArgs, arg)
-			if (arg == "--task-id" || arg == "-task-id" || arg == "--task" || arg == "-task" || arg == "--worktree" || arg == "-worktree" || arg == "--receipt-id" || arg == "-receipt-id" || arg == "--receipt" || arg == "-receipt" || arg == "--expected-head-oid" || arg == "-expected-head-oid" || arg == "--override-reason" || arg == "-override-reason" || arg == "--s0-approval" || arg == "-s0-approval" || arg == "--s0-pubkey" || arg == "-s0-pubkey" || arg == "--actor" || arg == "-actor" || arg == "--trace-id" || arg == "-trace-id") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			if (arg == "--task-id" || arg == "-task-id" || arg == "--task" || arg == "-task" || arg == "--worktree" || arg == "-worktree" || arg == "--receipt-id" || arg == "-receipt-id" || arg == "--receipt" || arg == "-receipt" || arg == "--expected-head-oid" || arg == "-expected-head-oid" || arg == "--override-reason" || arg == "-override-reason" || arg == "--s0-approval" || arg == "-s0-approval" || arg == "--s0-request" || arg == "-s0-request" || arg == "--s0-pubkey" || arg == "-s0-pubkey" || arg == "--actor" || arg == "-actor" || arg == "--trace-id" || arg == "-trace-id") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 				i++
 				flagArgs = append(flagArgs, args[i])
 			}
@@ -442,6 +444,25 @@ func runDeliver(args []string) {
 		exitRuntime("deliver", "", *traceID, cli.CodeDenied,
 			fmt.Errorf("out-of-scope path(s) not covered by receipt %s: %s", receiptID, strings.Join(offending, ", ")),
 			"All modified files must be covered by receipt allowed_paths", *jsonl)
+	}
+
+	if *s0RequestFlag != "" {
+		req, err := buildS0Request(taskID, deliverableDir, candidates, deletedCandidates, copyOps, renameOps, verifiedOK, task.Result)
+		if err == nil {
+			var data []byte
+			if data, err = json.MarshalIndent(req, "", "  "); err == nil {
+				err = writeNewFile(filepath.Clean(*s0RequestFlag), append(data, '\n'))
+			}
+		}
+		if err != nil {
+			exitRuntime("deliver", "", *traceID, cli.CodeDenied, err, "", *jsonl)
+		}
+		env := cli.NewEnvelope("deliver_s0_request", "deliver", "", map[string]any{"task_id": taskID, "request": *s0RequestFlag, "delivered": false})
+		env.TraceID = *traceID
+		if err := cli.WriteResponse(os.Stdout, env, *jsonl); err != nil {
+			exitRuntime("deliver", "", *traceID, cli.CodeIO, err, "", *jsonl)
+		}
+		return
 	}
 
 	// 4b. TRUST-G2 gate: cryptographically signed S0 Human custody for any TCB path
@@ -962,6 +983,42 @@ func resolveDeliverActorStratum() string {
 	}
 }
 
+func deliverPathSets(candidates, deleted []string, copyOps []deliverCopyOp, renameOps []deliverRenameOp) (apply, remove []string) {
+	apply = append([]string{}, candidates...)
+	for _, op := range copyOps {
+		apply = append(apply, op.newPath)
+	}
+	remove = append([]string{}, deleted...)
+	for _, op := range renameOps {
+		apply = append(apply, op.newPath)
+		remove = append(remove, op.oldPath)
+	}
+	return apply, remove
+}
+
+// buildS0Request describes the exact delivery for the human who may sign it.
+func buildS0Request(taskID, dir string, candidates, deleted []string, copyOps []deliverCopyOp, renameOps []deliverRenameOp, verifiedOK bool, taskResult []byte) (*s0Request, error) {
+	apply, remove := deliverPathSets(candidates, deleted, copyOps, renameOps)
+	if !slices.ContainsFunc(harness.CanonicalizeTCBPaths(append(append([]string{}, apply...), remove...)), harness.IsTCBPath) {
+		return nil, errors.New("this delivery changes no trusted file and needs no S0 approval")
+	}
+	if !verifiedOK {
+		return nil, fmt.Errorf("%s: the task's checks did not pass", harness.CodeTrustRootDeterministicChecksRequired)
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve worktree: %w", err)
+	}
+	digest, _, err := harness.ComputeDeliverableArtifactDigestWithContents(abs, apply, remove)
+	if err != nil {
+		return nil, fmt.Errorf("%s: compute deliverable artifact digest: %w", harness.CodeTrustRootDigestMismatch, err)
+	}
+	return &s0Request{
+		TaskID: taskID, Worktree: abs, ApplyPaths: apply, DeletePaths: remove,
+		ChecksDigest: harness.ComputeChecksDigest(taskResult), ArtifactDigest: digest,
+	}, nil
+}
+
 func enforceDeliverTrustRootGate(
 	stateDir string,
 	actorFlag string,
@@ -976,31 +1033,9 @@ func enforceDeliverTrustRootGate(
 	s0PubKeyPath string,
 	dryRun bool,
 ) (map[string][]byte, error) {
-	applyPaths := append([]string(nil), candidates...)
-	for _, op := range copyOps {
-		applyPaths = append(applyPaths, op.newPath)
-	}
-	for _, op := range renameOps {
-		applyPaths = append(applyPaths, op.newPath)
-	}
-	deletePaths := append([]string(nil), deletedCandidates...)
-	for _, op := range renameOps {
-		deletePaths = append(deletePaths, op.oldPath)
-	}
-
-	combined := make([]string, 0, len(applyPaths)+len(deletePaths))
-	combined = append(combined, applyPaths...)
-	combined = append(combined, deletePaths...)
-	allPaths := harness.CanonicalizeTCBPaths(combined)
-
-	touchesTCB := false
-	for _, p := range allPaths {
-		if harness.IsTCBPath(p) {
-			touchesTCB = true
-			break
-		}
-	}
-	if !touchesTCB {
+	applyPaths, deletePaths := deliverPathSets(candidates, deletedCandidates, copyOps, renameOps)
+	allPaths := harness.CanonicalizeTCBPaths(append(append([]string{}, applyPaths...), deletePaths...))
+	if !slices.ContainsFunc(allPaths, harness.IsTCBPath) {
 		return nil, nil
 	}
 
