@@ -7,13 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-24
+
 ### Added
 
 - **`g8s s0 keygen` and `g8s s0 approve`** create the human key for trusted files and sign approvals with it (#1116). The key is encrypted with a passphrase, and both commands need a person at a terminal. `g8s deliver --s0-request` writes what is to be signed. A key made with the older manual snippet has no passphrase and must be rotated.
 
 ### Security
 
-- **`g8s deliver` no longer follows links in a worker's worktree.** A worker could leave a symbolic link to a file outside the worktree, and `deliver` copied the content of that file into the repository. `deliver` now refuses a link that is part of a delivery. Linux and macOS were affected.
+- **`g8s deliver` no longer follows links in a worker's worktree (GHSA-j4qj-4wrf-8qgf, medium).** A worker could leave a symbolic link to a file outside the worktree, and `deliver` copied the content of that file into the repository. `deliver` now refuses a link that is part of a delivery. Linux and macOS were affected.
 - **`cmd/g8s/s0.go` is a trusted file.** It shows the human what they sign, so a change to it now needs an S0 approval too.
 
 ### Fixed
