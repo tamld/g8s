@@ -1,6 +1,6 @@
 # Debt sweep, December 2026
 
-Status: code landed and released in 0.28.0; two owner actions are open (#975, #1018). Goal: no open issue or pull request without a landed fix or a named owner action.
+Status: code landed and released in 0.28.0 and 0.29.0; two owner actions are open (#975, #1018). Goal: no open issue or pull request without a landed fix or a named owner action.
 
 **Session type**: T2 (execution)
 
