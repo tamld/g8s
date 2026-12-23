@@ -11,14 +11,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tamld/g8s/internal/testenv"
+
 	"github.com/tamld/g8s/internal/controlplane"
 	"github.com/tamld/g8s/internal/receipt"
 	"github.com/tamld/g8s/internal/vault"
 )
 
 func TestMain(m *testing.M) {
-	os.Unsetenv("G8S_TIER")
-	os.Exit(m.Run())
+	testenv.Main(m)
 }
 
 func setupTestAdapter(t *testing.T) (*LocalSQLiteMemoryAdapter, string) {

@@ -2,7 +2,6 @@ package routing
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -10,10 +9,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if err := testenv.ScrubAmbientDelegationEnv(); err != nil {
-		os.Exit(1)
-	}
-	os.Exit(m.Run())
+	testenv.Main(m)
 }
 
 func TestRecordCIGateRunsRoundTrip(t *testing.T) {

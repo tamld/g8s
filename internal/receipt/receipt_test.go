@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tamld/g8s/internal/testenv"
+
 	"github.com/google/uuid"
 
 	"github.com/tamld/g8s/internal/harness"
@@ -30,8 +32,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	os.Unsetenv("G8S_TIER")
-	os.Exit(m.Run())
+	testenv.Main(m)
 }
 
 // ---------------------------------------------------------------------------

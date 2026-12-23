@@ -1,7 +1,6 @@
 package charter
 
 import (
-	"fmt"
 	"os"
 	"testing"
 
@@ -9,11 +8,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if err := testenv.ScrubAmbientDelegationEnv(); err != nil {
-		fmt.Fprintf(os.Stderr, "TestMain: %v\n", err)
-		os.Exit(1)
-	}
-	os.Exit(m.Run())
+	testenv.Main(m)
 }
 
 func TestMain_ScrubsAmbientDelegationEnv(t *testing.T) {
