@@ -160,8 +160,12 @@ func TestTelemetryFlushSpillsOverflowToOutboxAndReplays(t *testing.T) {
 		func() bool { return countEventsByTask(t, engine, "c3-outbox-task") == total })
 
 	assert.Equal(t, total, countEventsByTask(t, engine, "c3-outbox-task"))
-	_, statErr := os.Stat(outboxPath)
-	assert.True(t, os.IsNotExist(statErr), "outbox file must be removed after successful replay")
+	// The rows are visible before the engine removes the file, so wait for the
+	// removal instead of checking once.
+	waitFor(t, 5*time.Second, "outbox file must be removed after successful replay", func() bool {
+		_, statErr := os.Stat(outboxPath)
+		return os.IsNotExist(statErr)
+	})
 
 	// Close cleanly (deferred close already satisfied); explicit check that
 	// Close after a successful drain reports no final-flush error.
