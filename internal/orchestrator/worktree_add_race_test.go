@@ -47,6 +47,34 @@ func TestUndoRacedWorktreeAddAllowsRetry(t *testing.T) {
 	}
 }
 
+// While another add has created its commondir file but not filled it, `git branch
+// -D` fails for every branch. The undo must remove the branch all the same.
+func TestUndoRemovesBranchDuringAnotherAdd(t *testing.T) {
+	repo := setupGitRepo(t)
+	const branch = "race/task-y"
+	if out, err := exec.Command("git", "-C", repo, "branch", branch).CombinedOutput(); err != nil {
+		t.Fatalf("branch: %v: %s", err, out)
+	}
+	other := filepath.Join(repo, ".git", "worktrees", "wt-other")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"locked": "initializing", "gitdir": filepath.Join(t.TempDir(), ".git") + "\n", "HEAD": "ref: refs/heads/other\n", "commondir": "",
+	} {
+		if err := os.WriteFile(filepath.Join(other, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	undoFailedWorktreeAdd(context.Background(), repo, filepath.Join(t.TempDir(), "wt-raced"), branch, true, true)
+	if gitBranchExists(context.Background(), repo, branch) {
+		t.Fatal("branch survived the undo, so the retry would fail with 'already exists'")
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatalf("the undo removed the other add's entry: %v", err)
+	}
+}
+
 // A shim git fails the first `worktree add` with the race signature after
 // creating the branch, as the racing real git can; Acquire must still succeed.
 func TestAcquireRetriesWorktreeAddRace(t *testing.T) {

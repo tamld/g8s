@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Starting several workers at once no longer fails now and then with "a branch already exists".** When two `git worktree add` calls met, g8s could not remove its own half-made branch before the retry.
 - **The documents name only commands that exist.** Guides and skills listed commands, flags and scripts that were never shipped, for example `verify-ux`, `sec probe` and `--no-sandbox`. CI now checks each documented call against the program.
 - **The signature guide works.** It pointed to a 0.1.0 archive and to a signature file that no release has.
 - Shell completion no longer offers `--no-sandbox`. No flag turns the sandbox off.
