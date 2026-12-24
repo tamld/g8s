@@ -103,14 +103,8 @@ jobs:
             cp "sites/home/assets/$f" .deploy-stage/assets/
           done
           mkdir -p .deploy-stage/assets/fonts .deploy-stage/assets/vendor
-          test -f sites/home/assets/fonts/chivo.css || { echo "::error::missing site asset: fonts/chivo.css"; exit 1; }
-          CHIVOCSS=$(stat -c%s sites/home/assets/fonts/chivo.css)
-          [ "${CHIVOCSS}" -gt 2000 ] || { echo "::error::fonts/chivo.css suspiciously small (${CHIVOCSS}B)"; exit 1; }
-          cp sites/home/assets/fonts/chivo.css .deploy-stage/assets/fonts/
-          for f in chivo-latin.woff2 chivo-latin-ext.woff2 chivo-vietnamese.woff2; do
-            test -f "sites/home/assets/fonts/$f" || { echo "::error::missing site asset: fonts/$f"; exit 1; }
-            FONTSIZE=$(stat -c%s "sites/home/assets/fonts/$f")
-            [ "${FONTSIZE}" -gt 8000 ] || { echo "::error::fonts/$f suspiciously small (${FONTSIZE}B)"; exit 1; }
+          for f in figtree-latin.woff2 figtree-OFL.txt; do
+            test -s "sites/home/assets/fonts/$f" || { echo "::error::missing site asset: fonts/$f"; exit 1; }
             cp "sites/home/assets/fonts/$f" .deploy-stage/assets/fonts/
           done
           test -f sites/home/assets/vendor/three.module.js || { echo "::error::missing site asset: vendor/three.module.js"; exit 1; }
@@ -195,9 +189,9 @@ jobs:
               curl -sI https://g8s.flowaxon.com/ | grep -q "$_csp_font" && { echo "::error::CSP still allows external font stylesheet host"; exit 1; }
               _csp_cdn=$(printf '\x63\x64\x6e\x2e\x6a\x73\x64\x65\x6c\x69\x76\x72\x2e\x6e\x65\x74')
               curl -sI https://g8s.flowaxon.com/ | grep -q "$_csp_cdn" && { echo "::error::CSP still allows external script CDN host"; exit 1; }
-              FONT_BYTES=$(curl -sL -o /tmp/smoke-font.woff2 -w '%{size_download}' https://g8s.flowaxon.com/assets/fonts/chivo-latin.woff2 || echo 0)
-              FONT_CODE=$(curl -sL -o /tmp/smoke-font.woff2 -w '%{http_code}' https://g8s.flowaxon.com/assets/fonts/chivo-latin.woff2 || echo 000)
-              [ "$FONT_CODE" = "200" ] && [ "${FONT_BYTES}" -gt 20000 ] || { echo "::error::chivo-latin.woff2 smoke FAILED: code=${FONT_CODE} size=${FONT_BYTES}"; exit 1; }
+              FONT_BYTES=$(curl -sL -o /tmp/smoke-font.woff2 -w '%{size_download}' https://g8s.flowaxon.com/assets/fonts/figtree-latin.woff2 || echo 0)
+              FONT_CODE=$(curl -sL -o /tmp/smoke-font.woff2 -w '%{http_code}' https://g8s.flowaxon.com/assets/fonts/figtree-latin.woff2 || echo 000)
+              [ "$FONT_CODE" = "200" ] && [ "${FONT_BYTES}" -gt 15000 ] || { echo "::error::figtree-latin.woff2 smoke FAILED: code=${FONT_CODE} size=${FONT_BYTES}"; exit 1; }
               THREE_BYTES=$(curl -sL -o /tmp/smoke-three.js -w '%{size_download}' https://g8s.flowaxon.com/assets/vendor/three.module.js || echo 0)
               THREE_CODE=$(curl -sL -o /tmp/smoke-three.js -w '%{http_code}' https://g8s.flowaxon.com/assets/vendor/three.module.js || echo 000)
               [ "$THREE_CODE" = "200" ] && [ "${THREE_BYTES}" -gt 1000000 ] || { echo "::error::three.module.js smoke FAILED: code=${THREE_CODE} size=${THREE_BYTES}"; exit 1; }
