@@ -183,6 +183,26 @@ if [ "$ver_rc" -eq 0 ] || echo "$ver_out" | grep -qF "v0.1.0"; then
 fi
 echo "  [PASS] get_latest_version failed closed"
 
+echo "Testing: the latest version is found without the API, and through the API when the web address fails"
+for source in web api; do
+    ver_out="$(SOURCE="$source" INSTALL_SH="${INSTALL_SH}" bash -c '
+        source "${INSTALL_SH}"
+        curl() {
+            case "$SOURCE $*" in
+                "web "*https://github.com/tamld/g8s/releases/latest) printf "https://github.com/tamld/g8s/releases/tag/v9.9.9" ;;
+                "api "*https://api.github.com/repos/tamld/g8s/releases/latest) printf "  \"tag_name\": \"v9.9.9\",\n" ;;
+                *) return 22 ;;
+            esac
+        }
+        get_latest_version
+    ' 2>&1)" || true
+    if [ "$ver_out" != "v9.9.9" ]; then
+        echo "  [FAIL] latest version through ${source}: got '$ver_out'" >&2
+        exit 1
+    fi
+done
+echo "  [PASS] both ways give the version"
+
 echo "Testing: B01 resolve_asset_name maps darwin arm64/amd64 to darwin_all and keeps linux arch"
 asset_arm="$(INSTALL_SH="${INSTALL_SH}" bash -c 'source "${INSTALL_SH}"; resolve_asset_name darwin arm64 0.25.0')" || {
     echo "  [FAIL] resolve_asset_name failed for darwin/arm64" >&2
@@ -394,5 +414,52 @@ run_binary_case "binary empty after extraction" "false" "E_INSTALL_MISSING_ARTIF
 mk_artifact_fixture
 chmod 644 "${M04_ROOT}/art/g8s"
 run_binary_case "binary not executable inside package" "false" "E_INSTALL_BINARY_NOT_EXECUTABLE"
+
+echo "Testing: piped into bash, as the README tells people to run it"
+PIPE_ROOT="${TEST_ROOT}/pipe"
+mkdir -p "${PIPE_ROOT}/bin" "${PIPE_ROOT}/web" "${PIPE_ROOT}/tmp" "${PIPE_ROOT}/pkg"
+printf '#!/usr/bin/env bash\necho "fixture g8s $1"\n' > "${PIPE_ROOT}/pkg/g8s"
+chmod +x "${PIPE_ROOT}/pkg/g8s"
+tar -czf "${PIPE_ROOT}/web/g8s_9.9.9_linux_amd64.tar.gz" -C "${PIPE_ROOT}/pkg" g8s
+(
+    cd "${PIPE_ROOT}/web"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum g8s_9.9.9_linux_amd64.tar.gz
+    else
+        shasum -a 256 g8s_9.9.9_linux_amd64.tar.gz
+    fi | sed 's/ \*/  /' > checksums.txt
+)
+cat > "${PIPE_ROOT}/bin/uname" <<'UNAME'
+#!/usr/bin/env bash
+if [ "${1:-}" = "-m" ]; then echo x86_64; else echo Linux; fi
+UNAME
+cat > "${PIPE_ROOT}/bin/curl" <<'PIPECURL'
+#!/usr/bin/env bash
+url="" dest=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -o) dest="$2"; shift 2 ;;
+        https://*) url="$1"; shift ;;
+        *) shift ;;
+    esac
+done
+cp "${PIPE_ROOT}/web/${url##*/}" "$dest"
+PIPECURL
+chmod +x "${PIPE_ROOT}/bin/uname" "${PIPE_ROOT}/bin/curl"
+pipe_rc=0
+pipe_out="$(
+    PATH="${PIPE_ROOT}/bin:${PATH}" PIPE_ROOT="${PIPE_ROOT}" TMPDIR="${PIPE_ROOT}/tmp" \
+        G8S_VERSION=v9.9.9 G8S_INSTALL_DIR="${PIPE_ROOT}/out" bash < "${INSTALL_SH}" 2>&1
+)" || pipe_rc=$?
+if [ "$pipe_rc" -ne 0 ] || [ ! -x "${PIPE_ROOT}/out/g8s" ] || ! grep -qF "fixture g8s version" <<<"$pipe_out"; then
+    echo "  [FAIL] piped install: rc=$pipe_rc" >&2
+    echo "  Output: $pipe_out" >&2
+    exit 1
+fi
+if [ -n "$(ls -A "${PIPE_ROOT}/tmp")" ]; then
+    echo "  [FAIL] piped install left its temporary directory behind" >&2
+    exit 1
+fi
+echo "  [PASS] piped install works, exits 0 and cleans up"
 
 echo "==> All install.sh tests passed."
