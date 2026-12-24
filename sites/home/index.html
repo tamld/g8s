@@ -45,8 +45,8 @@ code{font:14px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 .why{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;margin-top:44px}
 .why b{display:block;font-size:20px;margin-bottom:4px}
 #get{background:var(--yellow)}
-.cmd{display:flex;flex-wrap:wrap;gap:4px;margin-top:16px}h2+.cmd{margin-top:28px}
-.cmd code{background:var(--ink);color:#fff;font-size:18px;padding:16px 20px;flex:0 1 auto}
+.cmd{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}h3{margin:26px 0 0;font-size:18px;font-weight:700}#get p{margin-top:26px;max-width:44em}
+.cmd code{background:var(--ink);color:#fff;font-size:16px;padding:16px 20px;flex:0 1 auto}
 .cmd button{font:700 17px Chivo,Arial,sans-serif;border:0;background:#fff;color:var(--ink);padding:0 24px;min-height:52px;cursor:pointer}
 footer{position:relative;z-index:2;background:var(--yellow);padding:0 max(4vw,16px) 28px;font-weight:700}footer .in,footer nav{display:flex;flex-wrap:wrap;gap:4px 28px}footer .in{justify-content:space-between;align-items:center}footer a{padding:10px 0}
 @media(max-width:760px){header a span{display:block;margin:0;font-size:13px}.live .s{top:auto;bottom:84px;transform:none;padding:18px 20px}#ch button{padding:0;font-size:0}.s p{margin-top:8px;font-size:16px;line-height:1.4}.adv{grid-template-columns:repeat(2,minmax(0,1fr))}.why{grid-template-columns:minmax(0,1fr);gap:20px}}
@@ -61,7 +61,7 @@ footer{position:relative;z-index:2;background:var(--yellow);padding:0 max(4vw,16
 <article class="s"><h2>It works on a copy, never on yours.</h2><p>Each attempt gets its own Git worktree. If the agent wanders off again, it does so over there.</p></article>
 <article class="s"><h2>The gate reads the receipt, not the excuse.</h2><p>One file was named, three were changed, so the whole attempt is refused. A new receipt and one clean change get through.</p><code>E_DIFF_FIREWALL_OUT_OF_SCOPE</code></article>
 <article class="s"><h2>One building only you can unlock.</h2><p>Some files guard the gate itself. Since 0.29.0, changing them takes your key, your passphrase and you at the terminal. No agent can sign for you.</p><code>g8s s0 approve --request request.json</code></article>
-<article class="s"><h2>One file asked. One file changed.</h2><p>That is why you put a gate in front of an agent: so you can let it work without watching it.</p></article>
+<article class="s"><h2>One file asked. One file changed.</h2><p>The agent did the work. You review the one change you asked for, not everything it touched.</p></article>
 <canvas id="c" aria-hidden="true"></canvas><div id="tags" aria-hidden="true"></div>
 <nav id="bar" aria-label="Scenes"><button id="play" type="button">Pause</button><div id="ch"></div></nav>
 </main>
@@ -74,15 +74,19 @@ footer{position:relative;z-index:2;background:var(--yellow);padding:0 max(4vw,16
 <li><b>Medium</b>Delivery followed links left by a worker. Fixed in 0.29.0.</li>
 </ul>
 <div class="why">
-<div><b>Published by us</b>We found these in our own reviews and wrote them up. <a href="https://github.com/tamld/g8s/security/advisories">Read all four</a></div>
+<div><b>Published by us</b>We found these in our own reviews and wrote them up. <a href="https://github.com/tamld/g8s/security/advisories">Read the advisories</a></div>
 <div><b>Open to check</b>MIT licence, full source. Each release has checksums and a signature you can verify.</div>
 <div><b>Honest about limits</b>g8s does not make the model right. On Windows there is no operating system write jail, only the copy and the gate.</div>
 </div></div></section>
 <section class="band" id="get"><div class="in"><h2>Put the gate in before the next prompt.</h2>
-<div class="cmd"><code>brew install tamld/g8s/g8s</code><button type="button">Copy</button></div>
+<h3>macOS and Linux</h3>
+<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/tamld/g8s/main/scripts/install.sh | bash</code><button type="button">Copy</button></div>
+<h3>Windows, in PowerShell</h3>
 <div class="cmd"><code>irm https://raw.githubusercontent.com/tamld/g8s/main/scripts/install.ps1 | iex</code><button type="button">Copy</button></div>
-<p>The first line is for macOS and Linux, the second for Windows PowerShell. <a href="https://github.com/tamld/g8s/releases">Other packages and checksums</a></p></div></section>
-<footer><div class="in"><span>g8s <span id="ver">latest release</span>, MIT licence</span><nav aria-label="More"><a href="/gate-room.html">Walk through the Gate Room</a><a href="/assets/g8s-reel.mp4">Watch a real run, 36 seconds</a><a href="https://github.com/tamld/g8s">GitHub</a></nav></div></footer>
+<h3>With Homebrew, on macOS or Linux</h3>
+<div class="cmd"><code>brew install tamld/g8s/g8s</code><button type="button">Copy</button></div>
+<p>Both scripts compare the download with its published SHA-256 and stop if it differs. Packages for Debian, Fedora and Alpine are on the <a href="https://github.com/tamld/g8s/releases">releases page</a>.</p></div></section>
+<footer><div class="in"><span>g8s <span id="ver">latest release</span>, MIT licence</span><nav aria-label="More"><a href="/gate-room.html">Walk through the Gate Room</a><a href="/assets/g8s-reel.mp4">Watch a replay of a real run, 36 seconds</a><a href="https://github.com/tamld/g8s">GitHub</a></nav></div></footer>
 <script>
 document.getElementById('ver').textContent = document.querySelector('meta[name="g8s:version"]').content;
 document.querySelectorAll('.cmd button').forEach(b => b.onclick = async () => {
