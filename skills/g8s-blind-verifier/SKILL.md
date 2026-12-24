@@ -48,22 +48,12 @@ The verifier consumes **only** the canonical `BlindReviewPacket` schema. Any req
 
 ## 3. Execution Commands
 
-### CLI Verification via `g8s`
 ```bash
-# Verify a completed task using double-blind mode
-./bin/g8s verify --task <task-id> --blind --json
+# Review a diff against its spec. The verifier never sees the author's own report.
+g8s blind-verify --provider <name> --spec spec/openspec/delta-25.md --diff candidate.patch --test-output tests.log --json
 
-# Run blind verification on an exported BlindReviewPacket
-./bin/g8s verify-blind --packet /path/to/packet.json --json
-
-# Integrated F0 verification gate check
-./bin/g8s f0 gate check --task <task-id> --mode blind --json
-```
-
-### Direct Script / Harness Invocation
-```bash
-# Run standalone blind verifier runner against a diff and spec
-tools/verify_blind.sh --spec spec/openspec/delta-25.md --diff candidate.patch --test-output tests.log --json
+# Build the sanitized review packet for a finished task
+g8s verify --task <task-id> --blind-packet --json
 ```
 
 ---

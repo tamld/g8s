@@ -61,14 +61,12 @@ Installed executable is **volatile**. Every pilot/dispatch requires fresh eviden
 
 ---
 
-## Verification Script (`scripts/verify_g8s_pin.py`)
+## Verification
 
 ```bash
-# Verify pin before dispatch
-python scripts/verify_g8s_pin.py --pin .g8s-pin.json --strict
-
-# Output: PASS/FAIL with details
-# Exit code: 0 = pass, 1 = fail
+# Compare version, commit and build source with the pin, then check the archive you installed
+g8s version
+gh attestation verify <archive> -R tamld/g8s
 ```
 
 **Dispatch gate**: Must pass before any `g8s submit` in Mode 2.

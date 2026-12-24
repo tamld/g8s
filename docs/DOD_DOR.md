@@ -98,11 +98,6 @@ Both `F0` (Supervisor) and `F1` (Worker) run on stochastic LLMs; neither is trus
 4. **Live CI & Reversibility Tier Gate (`T0–T4`)**: All forge CI checks are terminal `pass` (`pending == 0`, `failing == 0`); `T3` trust-boundary touches pass dual independent verification; `T4` irreversible actions stop for explicit PiC approval.
 5. **Universal Config-Driven LLM & 9Router Gate (`DELTA-25`)**: All `api_call` providers wire cleanly to `g8s llm-call --worker-envelope`, with zero hardcoded provider execution branches in `internal/worker`, valid model-effort catalog mapping in `.g8s/agent-models.yml`, and live discovery parity (`g8s providers discover`).
 
-## 5. Release Milestones & Grounded Roadmap (v0.18.0 – v0.21.0+)
+## 5. Roadmap
 
-| Milestone | Scope & Delivered Capabilities | Status |
-| :--- | :--- | :---: |
-| **`v0.18.0`** (2026-10-21) | **F0 Verified Delegation & Symmetric Zero-Trust Control Plane** ([ADR-0033](decisions/0033-f0-verified-delegation.md)): hash-chained evidence ledger, signed mandates (`T0`–`T4`), commit/merge gates `G0`–`G7`, lossless verify firewall. | **Done** |
-| **`v0.19.0`** (2026-10-21) | **Universal Config-Driven LLM Call Consumer & Multi-Model Fleet** ([ADR-0034](decisions/0034-config-driven-llm-consumer-9router.md), `DELTA-25`): 16-tool MCP Server (`g8s_llm_call`, `g8s_select`), Offer Bundle `v0.19.0`, Skills `v4.3.0` (`doc-standard.md`), Single `MIT` License, Zero-Stale `manifest.json` & Structure Sync. | **Done** |
-| **`v0.20.0`** (2026-10-27) | **Orthogonal Stratum Federation (`S0..S3 + O-Plane`), Spec-Kit 8 Living Domains (`#679`), 5-Axis Kaizen Scorecard (`#680`), Dual-Path Cursor & `9router` Integration (`#683`), Generative CLI Surface (`#677`), and Transactional Access-Audit Log (`#441`)**. | **Done** |
-| **`v0.21.0+`** (Planned — Pre-1.0 Burn-In) | **90-Day Multi-Repo Offer Retention** (`SCORECARD.md` M4 across 40 onboarded repositories with 0 gate regressions) and formal pre-1.0 API freeze criteria (`v1.0.0` is gated on empirical burn-in evidence, not calendar dates). | **Planned** |
+The README holds the only [roadmap](../README.md#roadmap-snapshot--non-goals). The [changelog](../CHANGELOG.md) lists what each release contains. This document keeps no copy, because copies went stale.

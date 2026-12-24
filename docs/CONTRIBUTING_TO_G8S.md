@@ -70,11 +70,11 @@ If your project has g8s installed and an issue you need fixed:
 ```bash
 # Copy examples/briefs/CONTRIBUTOR_BRIEF.md
 # Fill in: title, context, repro, evidence, expected output
-g8s submit --from-file brief.md --role scout --add-dir /path/to/your/project
+g8s submit --prompt-file brief.md --role scout --add-dir /path/to/your/project
 ```
 
-g8s will dispatch a worker agent to fix the issue. PR opens
-automatically on g8s repo.
+A `scout` is read-only: it returns an analysis, not a fix. Open the issue or the pull
+request on the g8s repository yourself.
 
 ## Reading the g8s codebase first
 

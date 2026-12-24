@@ -636,7 +636,7 @@ Runs long-lived daemon mode exposing RESTful HTTP API server for remote task sub
 g8s serve --address "127.0.0.1:8080"
 
 # Start HTTP API server on wildcard or non-loopback interface (token required)
-g8s serve --address "0.0.0.0:8080" --token "secret-token"
+G8S_API_TOKEN="$TOKEN" g8s serve --address "0.0.0.0:8080"
 
 # Run as background daemon blocking until SIGINT/SIGTERM
 g8s serve --address "127.0.0.1:8080" --daemon

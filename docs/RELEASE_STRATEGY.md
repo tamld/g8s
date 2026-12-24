@@ -16,9 +16,8 @@ the first published version is `v0.1.0` directly.
 | --- | --- | --- | --- |
 | M1 Foundation | v0.1.0-alpha *(optional)* | Harness, control plane, receipt delegation | Delivered |
 | M2 Capabilities | v0.1.0-beta *(optional)* | stdio MCP server, pluggable providers | Delivered |
-| M3 OS Daemon & Packaging | **v0.1.0** | Multi-OS service manager, GoReleaser pipeline | Delivered — next tag |
-| Hardening line | v0.1.x | Debt payoffs D1-D5 below, performance work | Planned |
-| Feature line | v0.2.0 | Cobra CLI migration (D7), cross-platform service backends (D8) | Planned |
+| M3 OS Daemon & Packaging | **v0.1.0** | Multi-OS service manager, GoReleaser pipeline | Delivered |
+| Later releases | v0.2.0 to v0.29.0 | See the [changelog](../CHANGELOG.md) | Delivered |
 | Production GA | v1.0.0 | 100% parity verification executed (D3), formal security audit (D9) | Planned |
 
 Pre-release suffixes (`-alpha.N`, `-beta.N`, `-rc.N`) remain available but are not
@@ -88,6 +87,8 @@ Per released version:
       here so signing lands as an additive step without changing the pipeline order.
 
 ## 5. Technical Debt Register
+
+> Kept as the record of the first release (2026-08). Current debt is in the [issues](https://github.com/tamld/g8s/issues).
 
 | ID | Debt | Payoff milestone |
 | --- | --- | --- |

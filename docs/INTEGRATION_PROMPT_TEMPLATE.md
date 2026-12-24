@@ -39,7 +39,7 @@ g8s worker --once --jsonl
 g8s status --worker --jsonl
 
 # 5. Prune stale worktrees and expired runtime artifacts
-g8s cleanup --stale-hours 1
+g8s cleanup-worktrees --older-than 1h
 ```
 
 ---
@@ -54,6 +54,7 @@ release tag, not the local `~/.local/.../bin/g8s` (or local build) binary.
 G8S=$(gh release view --repo tamld/g8s --json tagName --jq .tagName)
 PLATFORM=$(uname -s | tr A-Z a-z)
 ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+[ "$PLATFORM" = darwin ] && ARCH=all   # macOS has one universal build
 G8S_URL="https://github.com/tamld/g8s/releases/download/${G8S}/g8s_${G8S#v}_${PLATFORM}_${ARCH}.tar.gz"
 curl -L "$G8S_URL" | tar xz
 G8S=./g8s

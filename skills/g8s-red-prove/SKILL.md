@@ -39,22 +39,14 @@ Verification requires four deterministic inputs:
 
 ## 3. Execution Commands
 
-### CLI Verification via `g8s`
+g8s has no command for the red step. Run the test yourself, before and after the fix:
+
 ```bash
-# Execute two-stage Red -> Green reproduction proof
-./bin/g8s verify --task <task-id> --red-green --json
+# Red: without the fix the test must fail
+go test ./internal/queue -run TestQueueCAS_LeaseConflict -count=1
 
-# Run seeded mutant canary check to ensure test sensitivity
-./bin/g8s verify --task <task-id> --canary-mutant internal/verifier/canary_sample.go --json
-
-# Combined red-prove and mutation proof gate
-./bin/g8s verify --red-green --canary-mutant <file> --json
-```
-
-### Script Execution
-```bash
-# Run isolated red-prove harness against target Go test
-tools/ci_red_prove.sh --package ./internal/queue --test TestQueueCAS_LeaseConflict
+# Green: with the fix it must pass. Then check that the tests notice a seeded bug.
+g8s verify --task <task-id> --canary-mutant --json
 ```
 
 ---

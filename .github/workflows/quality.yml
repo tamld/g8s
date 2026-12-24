@@ -246,6 +246,15 @@ jobs:
         shell: bash
         run: bash tools/ci_link_integrity.sh
 
+      # The program is the source of truth for every command and flag the documents name.
+      - name: Documented commands exist
+        shell: bash
+        run: |
+          bash tools/doc_commands_check_test.sh
+          DOC_BIN="$(mktemp -d)/g8s"
+          CGO_ENABLED=0 go build -o "$DOC_BIN" ./cmd/g8s
+          python3 tools/doc_commands_check.py --bin "$DOC_BIN"
+
       - name: Workflow supply-chain gate (#983)
         shell: bash
         run: bash tools/ci_workflow_supply_check.sh
@@ -644,6 +653,13 @@ jobs:
           GOOS=linux go build ./...
           GOOS=darwin go build ./...
           GOOS=windows go build ./...
+
+      # The README states the binary size, so every release target is measured (#1126).
+      - name: Binary size claim, all release targets
+        if: env.CI_LANE != 'docs'
+        run: |
+          bash tools/binary_size_check_test.sh
+          bash tools/binary_size_check.sh --all-targets
 
   verify:
     name: Verify Gate

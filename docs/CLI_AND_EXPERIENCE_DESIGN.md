@@ -49,7 +49,7 @@ $ g8s init
   ✓ MCP server registered successfully!
 
 🎉 You're all set! Restart Claude Desktop or run:
-   g8s run --provider agy --role scout --prompt "Scan ./src"
+   g8s submit --provider <name> --role scout --prompt "Scan ./src"
 ```
 
 ---
@@ -123,7 +123,7 @@ Returns structured JSON so the agent can self-heal without parsing terminal colo
 Allows an agent to configure `g8s` programmatically in one shot:
 
 ```bash
-g8s init --agent --ide=cursor --ide=claude-desktop --provider=all --json
+g8s init --agent --ide=cursor --json
 ```
 
 Output:

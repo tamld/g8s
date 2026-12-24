@@ -25,7 +25,7 @@ Modern agentic coding workflows often suffer from the **Agent Fragility Dilemma*
 `g8s` solves this by introducing a **Zero-Trust Capability Harness**:
 - **Brain Tier (Planner/Governor)**: Retains exclusive authority over architecture, write receipt issuance, and git state promotion.
 - **Worker Tier (Muscle/Executor)**: Executes mechanical sub-tasks inside isolated process groups with deterministic timeouts, blocked commands, and path-scoped write receipts.
-- **Zero CGO, Pure Go**: Single static binary (<25MB), sub-15ms startup, with modern SQLite WAL task queue.
+- **Zero CGO, Pure Go**: Single static binary (<25 MiB), sub-15ms startup, with modern SQLite WAL task queue.
 
 ```text
 ┌─────────────────────────────────────────────────────────────┐
