@@ -7,6 +7,20 @@
 <meta name="description" content="g8s is a gate for AI coding agents. The agent works on a copy, with a receipt that names the files it may change. Anything else is refused.">
 <!-- The only version on this page. release.sh raises it and the deploy compares it with the latest release. -->
 <meta name="g8s:version" content="0.29.0">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="canonical" href="https://g8s.flowaxon.com/">
+<meta name="theme-color" content="#DCE9FF">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://g8s.flowaxon.com/">
+<meta property="og:title" content="g8s: the gate for AI coding agents">
+<meta property="og:description" content="The agent works on a copy, with a receipt that names the files it may change. Anything else is refused.">
+<meta property="og:image" content="https://g8s.flowaxon.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A gate named g8s stops three orange blocks in front of a blue city">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/assets/fonts/chivo.css">
 <style>
 :root{--ink:#0B1440;--blue:#1F4DFF;--orange:#FF4B14;--yellow:#FFD21F;color-scheme:light}
@@ -17,7 +31,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%}
 #tags span{position:absolute;left:0;top:0;padding:3px 9px;background:var(--ink);color:#fff;font-weight:700;font-size:14px;white-space:nowrap;pointer-events:none;opacity:0}
 header{position:absolute;z-index:3;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;padding:14px clamp(16px,4vw,56px)}
 header a{background:#fff;padding:10px 16px;font-weight:700;text-decoration:none}
-header a:first-child{font-weight:900;font-size:22px;padding:6px 14px}header a span{font-size:15px;font-weight:700;margin-left:12px}header a[href="#get"]{background:var(--yellow)}
+header a:first-child{font-weight:900;font-size:22px;padding:6px 14px}header a img{vertical-align:-5px;margin-right:8px}header a span{font-size:15px;font-weight:700;margin-left:12px}header a[href="#get"]{background:var(--yellow)}
 main{position:relative;padding:84px clamp(16px,4vw,56px) 40px;display:grid;gap:8px}
 .s{max-width:640px;background:#fff;padding:26px 28px 28px}
 main>canvas,#tags,#bar{display:none}
@@ -54,7 +68,7 @@ footer{position:relative;z-index:2;background:var(--yellow);padding:0 max(4vw,16
 </head>
 <body>
 <main id="top" aria-label="The story of g8s in seven scenes">
-<header><a href="#top">g8s<span>The gate for AI coding agents</span></a><a href="#get">Install</a></header>
+<header><a href="#top"><img src="/favicon.svg" alt="" width="26" height="26">g8s<span>The gate for AI coding agents</span></a><a href="#get">Install</a></header>
 <article class="s"><h1>You asked it to change one file.</h1><p>This city is your repository. Each block is a file. Whatever the AI agent touches turns orange.</p></article>
 <article class="s"><h2>Nothing stopped it at one.</h2><p>It fixed your file, then tidied the ones next to it, then followed a path out of the project. It meant well. You find out later.</p></article>
 <article class="s"><h2>Rewind. Now it needs a receipt.</h2><p>With g8s, the agent starts with nothing. You name the files it may change. The receipt is signed and works once.</p><code>g8s receipt issue --path "internal/config/*.go"</code></article>
