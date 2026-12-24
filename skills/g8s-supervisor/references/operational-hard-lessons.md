@@ -265,7 +265,7 @@ With `v0.19.0` (`DELTA-25`), `g8s` acts as a universal, config-driven consumer f
    - `DELTA-26` (`#656`): `workspace_write` fails closed on worktree isolation errors (`StateFailed` before `cmd.Start()`).
    - `DELTA-27` (`#655`): `g8s serve` refuses non-loopback binds (`0.0.0.0`, `::`, LAN IPs) without `G8S_API_TOKEN`.
    - `DELTA-28` (`#648`): `EvaluateDoDMatrix` requires real executed `VerificationCheck` records (`exit_code=0`, matching check ID) before marking any DoD criterion `MET`.
-   - `DELTA-29` (`#659`): `g8s submit --output-schema <file>` validates worker JSON outputs against recursive Draft-7 constraints (`required`, `type`, `enum`, `minLength`, `minItems`, nested `properties`/`items`, `additionalProperties`).
+   - `DELTA-29` (`#659`): the `output_schema` field of a task request validates worker JSON outputs against recursive Draft-7 constraints (`required`, `type`, `enum`, `minLength`, `minItems`, nested `properties`/`items`, `additionalProperties`).
    - `DELTA-30` (`#657`): `g8s worker --provider <p> --model <m>` enforces strict claim affinity across both serial (`RunOnce`) and concurrent (`RunConcurrent`) worker loops.
    - `DELTA-31` (`#658`): `g8s worker` reports `receipt_export: {status, path, attempts, last_error}` and `g8s receipt-export --task <id>` recovers failed exports idempotently.
 2. **Cross-Repo Commit & Push Completeness**:

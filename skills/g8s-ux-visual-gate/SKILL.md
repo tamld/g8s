@@ -48,46 +48,17 @@ The gate runs a headless Chromium/WebKit instance against target pages, evaluati
 
 ---
 
-## 3. Execution Commands
+## 3. Execution
 
-### Run Comprehensive UX Verification
-Verify visual bounding boxes, typography, keyboard focus, and console errors against a local endpoint:
-```bash
-g8s verify-ux \
-  --url "http://127.0.0.1:8080/dashboard" \
-  --viewport "1280x800" \
-  --wcag-level "AA" \
-  --json
-```
+g8s has no command for this gate. Use the browser tool of your agent platform (for example Playwright or a Chrome DevTools MCP server) and check at 375x667, 768x1024, 1280x800 and 1920x1080:
 
-### Multi-Viewport Responsive Matrix
-Run the visual gate across mobile, tablet, and desktop viewports:
-```bash
-for vp in "375x667" "768x1024" "1920x1080"; do
-  g8s verify-ux \
-    --url "http://127.0.0.1:8080/dashboard" \
-    --viewport "$vp" \
-    --json >> ux-verdict-"$vp".json
-done
-```
+- overlapping boxes and sideways scrolling
+- text contrast at WCAG AA
+- the whole flow with the keyboard only
+- console errors
+- playback, for pages with audio or video
 
-### Media Stream & Audio/Video Contract Verification
-Validate media playback, stream continuity, and buffer health:
-```bash
-g8s verify-ux \
-  --url "http://127.0.0.1:8080/player" \
-  --media-selector "video#hls-player" \
-  --playback-duration "5s" \
-  --json
-```
-
-### Headless Browser Runner Direct Invocation
-Run the underlying Playwright/Puppeteer verification probe script directly:
-```bash
-node tools/ux_verifier.js \
-  --target "http://127.0.0.1:8080" \
-  --out "$G8S_STATE_DIR/evidence/ux-report.json"
-```
+Write the result in the format of section 4.
 
 ---
 
@@ -230,7 +201,7 @@ The verification output produces a machine-readable JSON verdict complying with 
        | Reports verified fixes back to F1
        v
 [ F1 Worker (wt-xxx) ]
-       | Runs `g8s verify-ux` locally against ephemeral server
+       | Runs the browser checks locally against ephemeral server
        | Collects screenshot / JSON verdict evidence
        | Stops ephemeral server; submits sealed receipt
        v

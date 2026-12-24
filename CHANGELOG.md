@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The documents name only commands that exist.** Guides and skills listed commands, flags and scripts that were never shipped, for example `verify-ux`, `sec probe` and `--no-sandbox`. CI now checks each documented call against the program.
+- **The signature guide works.** It pointed to a 0.1.0 archive and to a signature file that no release has.
+- Shell completion no longer offers `--no-sandbox`. No flag turns the sandbox off.
+
 ## [0.29.0] - 2026-12-24
 
 ### Added
@@ -849,4 +855,3 @@ Before every release, verify:
 - [ ] **Changelog**: `[Unreleased]` section moved, all entries categorized
 - [ ] **Version sync**: `version.go`, `go.mod`, GoReleaser config, Docker tags aligned
 - [ ] **Artifacts**: All 6 platform binaries produced and signed
-- [ ] **Homelab validation**: Deploy to ct122, run self-test, verify orchestration loop

@@ -53,23 +53,12 @@ All assertions are categorized into three discrete tiers:
 
 ## 4. Execution Commands
 
-### CLI Invocation via `g8s`
 ```bash
-# Audit an active session handoff for epistemic purity
-./bin/g8s epistemic audit --input plans/handoffs/session-handoff.md --json
-
-# Decompose worker summary and verify evidence citations
-./bin/g8s epistemic decompose --task <task-id> --threshold 0.85 --json
-
-# Integrated CI check for pull requests
-./bin/g8s f0 gate check --epistemic --input pr-description.md
+# Check the claims of a document against files, commands and symbols
+g8s claim check --file plans/handoffs/session-handoff.md --json
 ```
 
-### Script Execution
-```bash
-# Standalone epistemic audit runner
-tools/ci_epistemic_audit.sh --file plans/handoffs/2026-10-22-v019-feature-map-blind-verify-handoff.md
-```
+`claim check` covers claims that a machine can test. The reviewer classifies the rest by hand with the table above.
 
 ---
 

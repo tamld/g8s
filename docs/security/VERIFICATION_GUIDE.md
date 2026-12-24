@@ -11,9 +11,10 @@ Every official release publishes a canonical `checksums.txt` file containing cry
 ### Linux / macOS
 
 ```sh
-# 1. Download binary and checksum file
-curl -LO https://github.com/tamld/g8s/releases/latest/download/g8s_0.1.0_linux_amd64.tar.gz
-curl -LO https://github.com/tamld/g8s/releases/latest/download/checksums.txt
+# 1. Download an archive and the checksum file. Pick yours from the releases page.
+VERSION=0.29.0
+curl -LO "https://github.com/tamld/g8s/releases/download/v${VERSION}/g8s_${VERSION}_linux_amd64.tar.gz"
+curl -LO "https://github.com/tamld/g8s/releases/download/v${VERSION}/checksums.txt"
 
 # 2. Verify SHA-256 integrity
 # On Linux:
@@ -25,7 +26,7 @@ shasum -a 256 --ignore-missing -c checksums.txt
 
 ### Expected Output
 ```text
-g8s_0.1.0_linux_amd64.tar.gz: OK
+g8s_0.29.0_linux_amd64.tar.gz: OK
 ```
 
 ---
@@ -77,16 +78,20 @@ Alternatively, navigate to **System Settings $\rightarrow$ Privacy & Security** 
 
 ---
 
-## 4. GPG / Cosign Signatures & Attestation
+## 4. Signature and Build Attestation
 
-For enterprise environments requiring supply chain security (SLSA Level 3):
+Each release has a keyless Cosign signature over `checksums.txt` and a GitHub build attestation for each archive. There is no GPG signature.
 
 ```sh
-# Verify Cosign blob attestation
+# With the GitHub CLI
+gh attestation verify "g8s_${VERSION}_linux_amd64.tar.gz" -R tamld/g8s
+
+# With Cosign
+curl -LO "https://github.com/tamld/g8s/releases/download/v${VERSION}/checksums.txt.sigstore.json"
 cosign verify-blob \
-  --certificate-identity "https://github.com/tamld/g8s/.github/workflows/release.yml@refs/tags/v0.17.0" \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity "https://github.com/tamld/g8s/.github/workflows/release.yml@refs/tags/v${VERSION}" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  --signature checksums.txt.sig \
   checksums.txt
 ```
 

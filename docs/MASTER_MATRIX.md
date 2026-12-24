@@ -83,7 +83,7 @@
 | **Onboarding** | `g8s init` (Interactive TUI Wizard with auto IDE detection). | `g8s init --ide cursor --json` (Headless 1-shot). |
 | **Diagnostics** | `g8s doctor` (Formatted healthcheck with color alerts). | `g8s doctor --json` (Includes `remediation_cmd` for self-healing). |
 | **Auto-Repair** | `g8s doctor --fix` (1-click automatic permission and daemon fix). | Agent executes recommended `remediation_cmd` directly. |
-| **Configuration** | Guided prompts during `init` or editing YAML. | `g8s settings` / `~/.config/g8s/providers.json` (Persistent atomic config). |
+| **Configuration** | Guided prompts during `init` or editing YAML. | `g8s config` / `~/.config/g8s/providers.json` (Persistent atomic config). |
 | **Error Handling** | Feynman-style human-readable explanation (What, Why, Fix). | Deterministic Exit Codes (`0` to `5`) + JSON error objects. |
 | **Shell Integration**| Auto-completion scripts (`g8s completion zsh/bash/fish`). | Standard Unix Stdio stream piping. |
 
@@ -91,10 +91,10 @@
 
 ## 5. Historical Early-Milestone Evolution Record (v0.6.1–v0.9.1) & Current Roadmap Pointer
 
-> **Note**: For the current grounded release roadmap (`v0.18.0`–`v0.24.0` shipped, `v0.30.0`–`v1.0.0` planned), see [README.md §9](../README.md#grounded-release-roadmap).
+> **Note**: For the current grounded release roadmap see the [README](../README.md#roadmap-snapshot--non-goals). The diagram below is the plan from v0.6.1 and is kept as history.
 
 ```
-  M1-M3 (DONE)         M4 (CURRENT)         M5 (NEXT)              M6 (FUTURE)              v1.0.0 GA
+  M1-M3 (DONE)         M4 (v0.6.1)           M5 (NEXT)              M6 (FUTURE)              v1.0.0 GA
   Foundation+CP+MCP   v0.6.1                Robustness+Evals       Distributed Fleet         Enterprise GA
        │                  │                     │                      │                       │
        ├──────────────────┼─────────────────────┼──────────────────────┼───────────────────────┤

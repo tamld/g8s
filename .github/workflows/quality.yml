@@ -246,6 +246,15 @@ jobs:
         shell: bash
         run: bash tools/ci_link_integrity.sh
 
+      # The program is the source of truth for every command and flag the documents name.
+      - name: Documented commands exist
+        shell: bash
+        run: |
+          bash tools/doc_commands_check_test.sh
+          DOC_BIN="$(mktemp -d)/g8s"
+          CGO_ENABLED=0 go build -o "$DOC_BIN" ./cmd/g8s
+          python3 tools/doc_commands_check.py --bin "$DOC_BIN"
+
       - name: Workflow supply-chain gate (#983)
         shell: bash
         run: bash tools/ci_workflow_supply_check.sh

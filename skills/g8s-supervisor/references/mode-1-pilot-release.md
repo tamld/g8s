@@ -1,7 +1,7 @@
 # Mode 1: Pilot / Release Qualification (Original Workflow)
 
 > **Loaded by**: `skill(name="g8s-supervisor", user_message="mode1")`
-> **Depends on**: `hard-boundary.md`, `binary-admission.md`, `assets/pilot-record.schema.json`, `scripts/validate_g8s_pilot.py`
+> **Depends on**: `hard-boundary.md`, `binary-admission.md`, `assets/pilot-record.schema.json`
 
 ---
 

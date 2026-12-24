@@ -45,16 +45,8 @@ The scenario generator relies strictly on reproducible, deterministic inputs:
 
 ## 3. Execution Commands
 
-### Generate Matrix Scenarios & Holdout Suite
-Generate both visible in-tree test scaffolding and blind holdout test suites from a specification contract:
-```bash
-g8s matrix gen \
-  --spec spec/openspec/DELTA-26.md \
-  --holdout-dir "$G8S_STATE_DIR/holdout/feature-delta26" \
-  --dimensions all \
-  --seed 4242 \
-  --json
-```
+### Write the Scenarios
+g8s does not generate scenarios. Write one test per dimension from the spec. Keep the holdout tests outside the worktree, in `$G8S_STATE_DIR/holdout/<feature>`, so the worker cannot see them.
 
 ### Run Holdout Verification
 Evaluate the current worktree implementation against the sealed out-of-worktree holdout suite:
@@ -66,12 +58,7 @@ g8s verify \
 ```
 
 ### Inspect Matrix Coverage
-Inspect which of the 12 dimensions have been synthesized and analyze failure distributions:
-```bash
-g8s matrix inspect \
-  --holdout-dir "$G8S_STATE_DIR/holdout/feature-delta26" \
-  --json
-```
+List the 12 dimensions in the review and name the test, or the reason for having none, for each.
 
 ---
 
