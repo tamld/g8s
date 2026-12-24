@@ -22,10 +22,21 @@ $Arch = switch ($ArchRaw) {
 
 if ($Version -eq "latest") {
     Write-Host "[g8s-install] Resolving latest release from https://github.com/$Repo ..." -ForegroundColor Cyan
-    $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest"
-    $Version = $Release.tag_name
+    # The web address redirects to .../releases/tag/<version>. The API allows few anonymous calls per
+    # IP address, so on a shared network it can answer 403. It is only the second choice.
+    $Version = $null
+    try {
+        $Response = (Invoke-WebRequest -UseBasicParsing -Method Head -Uri "https://github.com/$Repo/releases/latest").BaseResponse
+        $FinalUri = if ($Response.ResponseUri) { $Response.ResponseUri } else { $Response.RequestMessage.RequestUri }
+        if ("$FinalUri" -match '/releases/tag/(v[^/]+)$') { $Version = $Matches[1] }
+    } catch {
+        $Version = $null
+    }
     if (-not $Version) {
-        throw "Could not resolve latest release tag from GitHub API. Set G8S_VERSION=vX.Y.Z."
+        $Version = (Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest").tag_name
+    }
+    if (-not $Version) {
+        throw "Could not resolve latest release tag from GitHub. Set G8S_VERSION=vX.Y.Z."
     }
 }
 

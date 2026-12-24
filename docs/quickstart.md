@@ -12,8 +12,7 @@
 ### Homebrew (macOS and Linux)
 
 ```sh
-brew tap tamld/homebrew-tap
-brew install g8s
+brew install tamld/g8s/g8s
 ```
 
 ### Download a release archive
