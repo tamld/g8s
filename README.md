@@ -205,14 +205,16 @@ Quantitative claims in [`docs/claims.yml`](docs/claims.yml) are bound via `tools
 | [ADR-0042: TRUST North Star](docs/decisions/0042-verifiable-zero-trust-evolution-infrastructure.md) & [All ADRs](docs/decisions/) | Trust Root outside LLM inference and `TRUST-G1..G6` |
 | [PRD](docs/PRD.md), [SRS](docs/SRS.md) & [DoD/DoR](docs/DOD_DOR.md) | Requirements and engineering acceptance standards |
 | [Windows Install](docs/WINDOWS_INSTALL.md) & [Rollback](docs/release/ROLLBACK.md) | Windows troubleshooting and binary rollback steps |
-| [Architecture Roadmap](docs/ARCHITECTURE_ROADMAP.md) & [Changelog](CHANGELOG.md) | Release history (`v0.18.0`–`v0.25.0`) and milestone plan |
+| [Architecture Roadmap](docs/ARCHITECTURE_ROADMAP.md) & [Changelog](CHANGELOG.md) | Direction, and what each release contains |
 
 ### Roadmap Snapshot & Non-Goals
 
 | Milestone | Scope | Status |
 | :--- | :--- | :---: |
 | **`v0.25.0`** (2026-11-18) | Kernel 3-OS sandboxing, Ed25519 receipts/charters, `faultworker` E2E, `as-001`..`as-005` benchmark | **Released** |
-| **`main`** (post-`v0.25.0`) | Hardened `-z` firewall, `--require-kernel-sandbox`, S0 human TCB keys, `TRUST-G1..G6` enforcement & status telemetry | **In Progress** |
+| **`v0.26.0`** to **`v0.27.1`** (2026-11-20 to 2026-11-21) | S0 human key checks in `deliver`, hardened `-z` firewall, `--require-kernel-sandbox`, `TRUST-G1..G6` status per OS | **Released** |
+| **`v0.28.0`** (2026-12-23) | Fixes for three containment advisories, supervisor policy, `quota`, `swarm verify`, `outcome` | **Released** |
+| **`v0.29.0`** (2026-12-24) | `s0 keygen` and `s0 approve`, fix for links left in a worker's worktree | **Released** |
 | **`v0.30.0`** | In-worktree Scoped MCP/Network Capability Proxy, `Tier A` canary self-improvement, 90-day Offer burn-in | **Planned** |
 | **`v1.0.0`** | Full `TRUST-G1..G6` pass, $\ge 50$ receipt-backed real dispatches, $\ge 90\%$ First-Pass Yield | **Planned** |
 

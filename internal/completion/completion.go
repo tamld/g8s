@@ -64,7 +64,6 @@ _g8s() {
                 '--idempotency-key=[Unique submission key]:key:' \
                 '--add-dir=[Allowed directory path]:dir:_files -/' \
                 '--receipt-id=[Write receipt ID for workspace_write]:receipt:' \
-                '--no-sandbox[Disable OS process sandbox]'
             ;;
         get|lineage|children|resume)
             _arguments '1:task ID:'
@@ -115,7 +114,7 @@ _g8s_completions() {
 
     case "${COMP_WORDS[1]}" in
         submit)
-            local submit_opts="--prompt --role --permission --model --timeout --idempotency-key --add-dir --receipt-id --no-sandbox"
+            local submit_opts="--prompt --role --permission --model --timeout --idempotency-key --add-dir --receipt-id"
             case "${prev}" in
                 --role)
                     COMPREPLY=( $(compgen -W "collector scout mcp-mapper summarizer verifier test-runner researcher implementer sec-auditor analyst" -- "${cur}") )
@@ -172,7 +171,6 @@ complete -c g8s -n "not __fish_seen_subcommand_from $commands" -a "$commands"
 
 complete -c g8s -n "__fish_seen_subcommand_from submit" -l role -a "collector scout mcp-mapper summarizer verifier test-runner researcher implementer sec-auditor analyst"
 complete -c g8s -n "__fish_seen_subcommand_from submit" -l permission -a "read_only automation_read workspace_write"
-complete -c g8s -n "__fish_seen_subcommand_from submit" -l no-sandbox
 
 complete -c g8s -n "__fish_seen_subcommand_from doctor" -l json -d "Emit JSON report"
 complete -c g8s -n "__fish_seen_subcommand_from doctor" -l fix -d "Auto-repair permissions and state directories"

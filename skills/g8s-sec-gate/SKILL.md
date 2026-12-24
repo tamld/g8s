@@ -41,7 +41,7 @@ The `g8s-sec-gate` skill provides an automated zero-trust security gate combinin
 |---|---|---|
 | **AST Source Trees** | Worktree Go code and configuration files. | `internal/...`, `cmd/...`, `pkg/...` |
 | **Trust Boundary Registry** | SSoT registry of P0 security-critical paths. | [`.g8s/trust-boundaries.yml`](file:///.g8s/trust-boundaries.yml) |
-| **Active Probe Vectors** | Deterministic list of SSRF test IPs, traversal payloads, and XSS probe strings. | `tools/security/payloads/` or built-in test fixtures |
+| **Active Probe Vectors** | Deterministic list of SSRF test IPs, traversal payloads, and XSS probe strings. | Built-in test fixtures |
 | **Target Service Endpoint** | Ephemeral loopback endpoint under test. | `http://127.0.0.1:<port>` |
 | **Write Receipt Scope** | Allowed write boundaries defined for the active worker task. | `WriteReceipt.AllowedPaths` |
 
@@ -49,20 +49,9 @@ The `g8s-sec-gate` skill provides an automated zero-trust security gate combinin
 
 ## 3. Execution Commands
 
-### Run Security Audit & Probe Suite
-Execute both static analysis and dynamic security probes against targeted packages or the whole worktree:
+### Probe Suite
 ```bash
-g8s sec probe \
-  --targets "internal/server,internal/dispatch" \
-  --endpoint "http://127.0.0.1:8080" \
-  --config ".g8s/trust-boundaries.yml" \
-  --json
-```
-
-### Run Comprehensive Repository Security Audit Script
-Execute the standardized security audit gate script incorporating SAST and boundary scans:
-```bash
-tools/run_security_audit.sh --json
+g8s eval run --category assurance --json
 ```
 
 ### Static Analysis Scanner Invocations
@@ -72,7 +61,7 @@ Direct execution of underlying SAST tooling for granular inspection:
 gosec -fmt=json -out="$G8S_STATE_DIR/evidence/gosec-report.json" ./...
 
 # Semgrep zero-trust security checks
-semgrep --config=p/golang --config=tools/security/semgrep-rules.yml --json ./...
+semgrep --config=p/golang --config=.semgrep/g8s-rules.yml --json ./...
 ```
 
 ---
@@ -236,7 +225,7 @@ The verification output produces a machine-readable JSON verdict complying with 
        | Submits code fixes back to F1
        v
 [ F1 Worker (wt-xxx) ]
-       | Runs `tools/run_security_audit.sh` and `g8s sec probe`
+       | Runs `gosec`, `semgrep` and `g8s eval run`
        | Asserts `ssrf_blocked == true` and `traversal_blocked == true`
        | Attaches SecurityGateVerdict to completed task packet
        v
