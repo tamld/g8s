@@ -271,8 +271,7 @@ main() {
     local download_url="${GITHUB_URL}/releases/download/${version}/${asset_name}"
     local checksum_url="${GITHUB_URL}/releases/download/${version}/checksums.txt"
 
-    # Temporary directory
-    local tmp_dir
+    # Temporary directory. Not local: the exit trap runs after main has returned.
     tmp_dir="$(mktemp -d)"
     trap 'rm -rf "$tmp_dir"' EXIT
 
@@ -330,6 +329,7 @@ main() {
     fi
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+# BASH_SOURCE is empty when the script is piped into bash, which is the documented way to run it.
+if [[ "${BASH_SOURCE[0]:-$0}" == "${0}" ]]; then
     main "$@"
 fi

@@ -79,7 +79,7 @@ Per released version:
 - [ ] Archives + `checksums.txt` attached to the GitHub Release.
 - [ ] Checksum verification documented per OS: `shasum -a 256 -c checksums.txt`
       (macOS/Linux), `certutil -hashfile <file> SHA256` (Windows).
-- [ ] Homebrew tap recipe `tamld/homebrew-tap/g8s.rb` updated with the new version
+- [ ] Homebrew tap recipe `tamld/homebrew-g8s/Formula/g8s.rb` updated with the new version
       and archive URL.
 - [ ] README quick-start refreshed: install commands per OS and the MCP client
       configuration block (`g8s_*` tool surface).
