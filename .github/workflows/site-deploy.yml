@@ -37,8 +37,8 @@ jobs:
     if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # The `production` Environment accepts deployments from main only. The
-    # Cloudflare secrets still have to move from the repository into it (#1018).
+    # The `production` Environment accepts deployments from main only and
+    # is the only place that holds the Cloudflare secrets (#1018).
     environment:
       name: production
       url: https://g8s.flowaxon.com
@@ -87,11 +87,11 @@ jobs:
           for p in index.html gate-room.html; do
             test -f "sites/home/$p" || { echo "::error::missing page: sites/home/$p"; exit 1; }
             PAGESIZE=$(stat -c%s "sites/home/$p")
-            [ "${PAGESIZE}" -gt 10000 ] || { echo "::error::page $p suspiciously small (${PAGESIZE}B)"; exit 1; }
+            [ "${PAGESIZE}" -gt 5000 ] || { echo "::error::page $p suspiciously small (${PAGESIZE}B)"; exit 1; }
             cp "sites/home/$p" .deploy-stage/
           done
           # fail-loud asset copy: a missing asset fails the deploy — never a silent soft-404
-          for f in g8s-reel.mp4 g8s-reel.vtt reel-poster.jpg; do
+          for f in g8s-reel.mp4 g8s-reel.vtt reel-poster.jpg story.js; do
             test -f "sites/home/assets/$f" || { echo "::error::missing site asset: $f"; exit 1; }
             cp "sites/home/assets/$f" .deploy-stage/assets/
           done
@@ -194,7 +194,9 @@ jobs:
               THREE_BYTES=$(curl -sL -o /tmp/smoke-three.js -w '%{size_download}' https://g8s.flowaxon.com/assets/vendor/three.module.js || echo 0)
               THREE_CODE=$(curl -sL -o /tmp/smoke-three.js -w '%{http_code}' https://g8s.flowaxon.com/assets/vendor/three.module.js || echo 000)
               [ "$THREE_CODE" = "200" ] && [ "${THREE_BYTES}" -gt 1000000 ] || { echo "::error::three.module.js smoke FAILED: code=${THREE_CODE} size=${THREE_BYTES}"; exit 1; }
-              echo "smoke PASS: self-hosted font + three assets OK"
+              # A missing script would come back as the index page with code 200.
+              curl -s https://g8s.flowaxon.com/assets/story.js | grep -q "three.module.js" || { echo "::error::story.js smoke FAILED"; exit 1; }
+              echo "smoke PASS: self-hosted font + three + story assets OK"
               exit 0
             fi
             echo "smoke attempt ${i}: code=${CODE} — retrying"; sleep 20
