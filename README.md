@@ -4,7 +4,7 @@
 
 # g8s (The Gatekeepers)
 
-> **A Verifiable Zero-Trust Execution & Evolution Infrastructure for Autonomous AI Agents (<20 MiB stripped pure-Go release binary per architecture — enforced by tools/binary_size_check.sh) — combining OS sandboxing (Seatbelt / `bwrap`+Landlock / `JobObject`), Ed25519 capability receipts, and Git worktree firewalls.**  
+> **A Verifiable Zero-Trust Execution & Evolution Infrastructure for Autonomous AI Agents (one static pure-Go binary, about 19 to 21 MiB per architecture and kept under 25 MiB by tools/binary_size_check.sh) — combining OS sandboxing (Seatbelt / `bwrap`+Landlock / `JobObject`), Ed25519 capability receipts, and Git worktree firewalls.**  
 > *"k8s orchestrates your compute containers; g8s orchestrates your AI subagents."*
 
 <p align="center">
