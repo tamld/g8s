@@ -536,7 +536,9 @@ func undoFailedWorktreeAdd(ctx context.Context, repo, path, branch string, ownsP
 	}
 	cmds := [][]string{{"worktree", "prune"}}
 	if ownsBranch {
-		cmds = append(cmds, []string{"branch", "-D", "--", branch})
+		// `branch -D` reads every worktree entry, so it fails while another add is
+		// half done. update-ref does not read them and removes what is left.
+		cmds = append(cmds, []string{"branch", "-D", "--", branch}, []string{"update-ref", "-d", "refs/heads/" + branch})
 	}
 	for _, args := range cmds {
 		cmd := exec.CommandContext(ctx, "git", args...)
