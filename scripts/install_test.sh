@@ -183,6 +183,26 @@ if [ "$ver_rc" -eq 0 ] || echo "$ver_out" | grep -qF "v0.1.0"; then
 fi
 echo "  [PASS] get_latest_version failed closed"
 
+echo "Testing: the latest version is found without the API, and through the API when the web address fails"
+for source in web api; do
+    ver_out="$(SOURCE="$source" INSTALL_SH="${INSTALL_SH}" bash -c '
+        source "${INSTALL_SH}"
+        curl() {
+            case "$SOURCE $*" in
+                "web "*https://github.com/tamld/g8s/releases/latest) printf "https://github.com/tamld/g8s/releases/tag/v9.9.9" ;;
+                "api "*https://api.github.com/repos/tamld/g8s/releases/latest) printf "  \"tag_name\": \"v9.9.9\",\n" ;;
+                *) return 22 ;;
+            esac
+        }
+        get_latest_version
+    ' 2>&1)" || true
+    if [ "$ver_out" != "v9.9.9" ]; then
+        echo "  [FAIL] latest version through ${source}: got '$ver_out'" >&2
+        exit 1
+    fi
+done
+echo "  [PASS] both ways give the version"
+
 echo "Testing: B01 resolve_asset_name maps darwin arm64/amd64 to darwin_all and keeps linux arch"
 asset_arm="$(INSTALL_SH="${INSTALL_SH}" bash -c 'source "${INSTALL_SH}"; resolve_asset_name darwin arm64 0.25.0')" || {
     echo "  [FAIL] resolve_asset_name failed for darwin/arm64" >&2

@@ -10,7 +10,7 @@
 #   --verify-signature  Enforce fail-closed Cosign/GitHub attestation verification (same as G8S_VERIFY_SIGNATURE=1)
 #
 # Environment Overrides:
-#   G8S_VERSION           - Release version to install (e.g., v0.25.0; default: latest from GitHub API)
+#   G8S_VERSION           - Release version to install (e.g., v0.25.0; default: latest release)
 #   G8S_INSTALL_DIR       - Directory to install binary (default: ~/.local/bin or /usr/local/bin)
 #   G8S_VERIFY_SIGNATURE  - Set to 1 to require Cosign Sigstore or GitHub artifact attestation verification
 # ==============================================================================
@@ -128,9 +128,15 @@ get_latest_version() {
         return
     fi
     local latest
-    latest="$(curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${REPO}/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/' || true)"
+    # The web address redirects to .../releases/tag/<version>. The API allows few anonymous calls per
+    # IP address, so on a shared network it can answer 403. It is only the second choice.
+    latest="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "${GITHUB_URL}/releases/latest" 2>/dev/null || true)"
+    case "$latest" in
+        "${GITHUB_URL}/releases/tag/v"*) latest="${latest##*/}" ;;
+        *) latest="$(curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${REPO}/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/' || true)" ;;
+    esac
     if [ -z "$latest" ]; then
-        error "Failed to determine latest release version from GitHub API; set G8S_VERSION=vX.Y.Z explicitly"
+        error "Failed to determine latest release version from GitHub; set G8S_VERSION=vX.Y.Z explicitly"
     fi
     echo "$latest"
 }
