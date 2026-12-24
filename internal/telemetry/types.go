@@ -119,6 +119,7 @@ type PreflightInjectionService interface {
 
 // TraceFilter defines filtering parameters for trace queries.
 type TraceFilter struct {
+	ID               *string
 	TaskID           *string
 	SupervisorTaskID *string
 	EventTypes       []TraceEventType
