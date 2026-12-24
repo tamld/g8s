@@ -90,6 +90,13 @@ jobs:
             [ "${PAGESIZE}" -gt 5000 ] || { echo "::error::page $p suspiciously small (${PAGESIZE}B)"; exit 1; }
             cp "sites/home/$p" .deploy-stage/
           done
+          # Icons, sharing image and small fixed files. 404.html also makes Pages answer
+          # unknown addresses with 404 instead of the start page.
+          mkdir -p .deploy-stage/.well-known
+          for f in favicon.ico favicon.svg apple-touch-icon.png 404.html robots.txt .well-known/security.txt assets/og.png; do
+            test -s "sites/home/$f" || { echo "::error::missing site file: $f"; exit 1; }
+            cp "sites/home/$f" ".deploy-stage/$f"
+          done
           # fail-loud asset copy: a missing asset fails the deploy — never a silent soft-404
           for f in g8s-reel.mp4 g8s-reel.vtt reel-poster.jpg story.js; do
             test -f "sites/home/assets/$f" || { echo "::error::missing site asset: $f"; exit 1; }
@@ -196,7 +203,13 @@ jobs:
               [ "$THREE_CODE" = "200" ] && [ "${THREE_BYTES}" -gt 1000000 ] || { echo "::error::three.module.js smoke FAILED: code=${THREE_CODE} size=${THREE_BYTES}"; exit 1; }
               # A missing script would come back as the index page with code 200.
               curl -s https://g8s.flowaxon.com/assets/story.js | grep -q "three.module.js" || { echo "::error::story.js smoke FAILED"; exit 1; }
-              echo "smoke PASS: self-hosted font + three + story assets OK"
+              for f in favicon.ico:image/ favicon.svg:image/svg apple-touch-icon.png:image/png assets/og.png:image/png; do
+                TYPE=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "https://g8s.flowaxon.com/${f%%:*}")
+                [[ "$TYPE" == "200 ${f#*:}"* ]] || { echo "::error::${f%%:*} smoke FAILED: ${TYPE}"; exit 1; }
+              done
+              GONE=$(curl -s -o /dev/null -w '%{http_code}' https://g8s.flowaxon.com/no-such-page)
+              [ "$GONE" = 404 ] || { echo "::error::an unknown address answered ${GONE}, not 404"; exit 1; }
+              echo "smoke PASS: self-hosted font + three + story + icon assets OK"
               exit 0
             fi
             echo "smoke attempt ${i}: code=${CODE} — retrying"; sleep 20

@@ -1,0 +1,5 @@
+Contact: https://github.com/tamld/g8s/security/advisories/new
+Policy: https://github.com/tamld/g8s/blob/main/SECURITY.md
+Canonical: https://g8s.flowaxon.com/.well-known/security.txt
+Preferred-Languages: en, vi
+Expires: 2027-12-01T00:00:00Z
