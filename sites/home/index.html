@@ -2,491 +2,94 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>g8s — the gatekeepers</title>
-<meta name="description" content="g8s gates every action your AI agents take. Receipts. Leases. Typed refusals. A zero-CGO binary with zero runtime dependencies.">
-<meta name="g8s:build" content="type-only-redesign-2026-11-11">
+<meta name="description" content="g8s is a gate for AI coding agents. The agent works on a copy, with a receipt that names the files it may change. Anything else is refused.">
+<!-- The only version on this page. release.sh raises it and the deploy compares it with the latest release. -->
 <meta name="g8s:version" content="0.29.0">
 <link rel="stylesheet" href="/assets/fonts/chivo.css">
 <style>
-/* ===== direction: type-only-statement · seed 1372392224 =====
-   Chivo 900 uppercase · lunar black · one accent (gate green — brand constraint,
-   replaces dealt bronze; recorded in the report) · five size steps ·
-   no pictures on the first screen; interface fragments arrive large and few. */
-:root {
-  --bg: #111111; --surface: #1c1c1c; --ink: #f2f2f2; --muted: #8f8f8f;
-  --accent: #33d17a; --accent-ink: #111111; --err: #e06060; --amber: #d7a94b;
-  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  --step-small: clamp(0.8125rem, 0.79rem + 0.1vw, 0.875rem);
-  --step-body: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem);
-  --step-lead: clamp(1.25rem, 1.1rem + 0.7vw, 1.625rem);
-  --step-head: clamp(2.5rem, 1.2rem + 5vw, 5.5rem);
-  --step-display: clamp(4.2rem, 2rem + 12vw, 13rem);
-  --ease: cubic-bezier(0, 0, 0.2, 1);
-}
-* { margin: 0; padding: 0; box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-@media (max-width: 760px) { html { scrollbar-gutter: auto; } }
-body { background: var(--bg); color: var(--ink); font-family: "Chivo", system-ui, sans-serif;
-  font-size: var(--step-body); line-height: 1.45; -webkit-font-smoothing: antialiased; }
-::selection { background: var(--accent); color: var(--accent-ink); }
-a { color: inherit; text-decoration: none; }
-a:hover { color: var(--accent); }
-code, pre { font-family: var(--mono); }
-button, input { font: inherit; color: inherit; }
-
-/* corner links, not a navbar (blueprint: two-three links in a top corner) */
-.top { position: absolute; top: clamp(18px, 2.5vw, 34px); right: clamp(16px, 3vw, 44px);
-  display: flex; gap: 26px; font-weight: 700; font-size: var(--step-body); z-index: 5; }
-.top a:hover { color: var(--accent); }
-
-.wrap { max-width: 1440px; margin: 0 auto; padding-inline: clamp(16px, 3vw, 44px); }
-
-/* ---- hero: one word, cropped ---- */
-.hero { padding-top: 14vh; display: flex; flex-direction: column; gap: clamp(28px, 5vh, 60px);
-  position: relative; overflow: hidden; }
-.hero .word { font-weight: 900; text-transform: uppercase; letter-spacing: -.05em; line-height: .8;
-  font-size: clamp(5rem, 24vw, 36rem); margin-top: 10vh; margin-left: -0.03em; }
-.hero .word .crop { color: var(--ink); }
-.hero .foot { display: flex; justify-content: space-between; align-items: flex-end;
-  padding-bottom: clamp(20px, 3vw, 40px); gap: 24px; flex-wrap: wrap; }
-.hero .support { max-width: 44ch; font-size: var(--step-lead); line-height: 1.4; }
-.hero .support .rec { color: var(--accent); }
-.action-row { display: flex; gap: 14px; flex-wrap: wrap; }
-.hero .action.gr { background: none; color: var(--accent); border: 0; border-bottom: 3px solid var(--accent);
-  padding: 12px 4px; }
-.hero .action.gr:hover { color: var(--ink); border-color: var(--ink); }
-.hero .action { display: inline-block; font-weight: 900; text-transform: uppercase; font-size: var(--step-body);
-  background: var(--accent); color: var(--accent-ink); padding: 14px 22px; border: 0; cursor: pointer; }
-.hero .action:hover { background: var(--ink); color: var(--bg); }
-
-.r { opacity: 0; transform: translateY(14px); }
-.r.in { opacity: 1; transform: none; transition: opacity 300ms var(--ease), transform 300ms var(--ease); }
-@keyframes caret { 50% { opacity: 0; } }
-.caret { display: inline-block; width: .12em; height: .9em; background: var(--accent);
-  vertical-align: baseline; animation: caret 1.05s steps(2) infinite; }
-
-/* ---- sections: each a different horizontal position ---- */
-section { padding: clamp(72px, 9vw, 150px) 0; }
-.stair .st { display: inline-block; font-weight: 900; text-transform: uppercase; letter-spacing: -.03em; line-height: .92; font-size: clamp(2.2rem, 1rem + 4.5vw, 6rem); }
-.stair .st:nth-child(1) { font-size: var(--step-display); margin-left: 0; }
-.stair .st:nth-child(2) { font-size: var(--step-display); color: var(--muted); margin-left: 8vw; }
-.stair .st:nth-child(3) { font-size: var(--step-display); color: var(--accent); margin-left: 16vw; }
-.stair .st.acc { color: var(--accent); }
-.st-mono { font-size: var(--step-body); color: var(--muted); margin: 20px 0 0 16vw; max-width: 60ch; }
-.st-mono code { color: var(--err); }
-
-/* comparison set as text */
-.compare { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(28px, 4vw, 72px); }
-.compare h3 { font-weight: 900; text-transform: uppercase; font-size: var(--step-body);
-  letter-spacing: -.02em; margin-bottom: 18px; }
-.compare .without h3 { color: var(--muted); }
-.compare .with h3 { color: var(--accent); }
-.compare p { font-size: var(--step-body); max-width: 52ch; }
-.compare p, .art-copy p, .hero .support { overflow-wrap: break-word; }
-.compare p + p { margin-top: 14px; }
-.compare .mark { font-family: var(--mono); font-size: var(--step-small); color: var(--muted); }
-.compare .with .mark { color: var(--accent); }
-@media (max-width: 760px) { .compare { grid-template-columns: 1fr; } }
-
-/* call and response — the live terminal */
-.cr-head { font-weight: 900; text-transform: uppercase; font-size: var(--step-head);
-  line-height: .92; letter-spacing: -.03em; margin-bottom: 26px; }
-.cr-head .r2 { color: var(--accent); }
-.terminal { background: var(--surface); border: 1px solid #2a2a2a; padding: 18px 20px 14px; }
-.terminal .bar { display: flex; justify-content: space-between; color: var(--muted);
-  font-size: var(--step-small); border-bottom: 1px solid #2a2a2a; padding-bottom: 8px; margin-bottom: 12px; }
-.terminal .body { height: min(46vh, 430px); overflow-y: auto; font-size: var(--step-small); line-height: 1.6; }
-.terminal .body .line { display: block; white-space: pre-wrap; word-break: break-word; }
-.t-dim { color: var(--muted); } .t-gate { color: var(--accent); } .t-err { color: var(--err); }
-.t-warn { color: var(--amber); } .t-recv { color: #8ab8a2; } .t-ink { color: var(--ink); }
-.terminal .inputline { display: flex; gap: 10px; padding-top: 10px; border-top: 1px solid #2a2a2a; }
-.terminal .inputline .ps { color: var(--accent); white-space: nowrap; }
-.terminal .inputline input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0;
-  color: var(--ink); caret-color: var(--accent); font-size: var(--step-small); }
-.terminal .hints { padding-top: 8px; color: var(--muted); font-size: var(--step-small); }
-.terminal .hints code { color: var(--ink); cursor: pointer; }
-.terminal .hints code:hover { color: var(--accent); }
-
-/* stats: column aligned on the decimal */
-.stats { max-width: 760px; margin-left: auto; }
-.queue { width: 100%; border-collapse: collapse; font-size: var(--step-small); }
-.queue th { text-align: left; color: var(--muted); font-weight: 400; padding: 4px 10px; }
-.queue td { padding: 5px 10px; border-bottom: 1px solid #2a2a2a; }
-.queue .g { color: var(--accent); }
-.stats .srow { display: grid; grid-template-columns: minmax(150px, auto) 1fr; gap: 8px 34px;
-  align-items: baseline; padding: 16px 0; }
-.stats .num { font-weight: 900; font-size: var(--step-head); letter-spacing: -.03em;
-  font-variant-numeric: tabular-nums; text-align: right; line-height: 1; color: var(--accent); }
-
-.stats .lbl { font-size: var(--step-body); }
-.stats .lbl i { display: block; color: var(--muted); font-style: normal; font-size: var(--step-small); margin-top: 3px; }
-
-/* proof: names as one sentence */
-.onesentence { font-size: clamp(1.6rem, .9rem + 2.6vw, 3.4rem); font-weight: 700;
-  line-height: 1.25; letter-spacing: -.02em; max-width: 30ch; }
-.onesentence .g { color: var(--accent); }
-.onesentence .rest { color: var(--muted); font-weight: 400; }
-
-/* the receipt artifact — interface fragment */
-.artband { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(28px, 4vw, 70px); align-items: center; }
-@media (max-width: 860px) { .artband { grid-template-columns: 1fr; } }
-.rc-wrap { perspective: 1100px; }
-.rc { background: var(--surface); border: 1px solid #2a2a2a; padding: 18px 18px 16px;
-  transform-style: preserve-3d; transition: transform 120ms var(--ease); will-change: transform; position: relative; }
-.rc::after { content: ""; position: absolute; inset: 0;
-  box-shadow: inset 0 0 0 1px rgba(51,209,122,.08); pointer-events: none; }
-.rc-head { display: flex; justify-content: space-between; color: var(--accent); font-size: var(--step-small);
-  letter-spacing: 2px; border-bottom: 1px solid #2a2a2a; padding-bottom: 9px; margin-bottom: 10px; }
-.rc-head .st { color: var(--err); }
-.rc.rc-sealed .rc-head .st { color: var(--accent); }
-.rc-row { display: flex; gap: 12px; padding: 4px 0; font-size: var(--step-small); }
-.rc-row span { color: var(--muted); min-width: 110px; }
-.rc-row code { color: var(--ink); word-break: break-all; }
-.rc-hash { margin-top: 10px; padding-top: 9px; border-top: 1px solid #2a2a2a;
-  color: var(--muted); font-size: var(--step-small); word-break: break-all; }
-.rc-seal { display: none; position: absolute; right: 14px; top: 42px; transform: rotate(8deg);
-  border: 2px solid var(--err); color: var(--err); padding: 3px 10px; font-size: var(--step-small); letter-spacing: 1px; }
-.rc.rc-sealed .rc-seal { display: block; border-color: var(--accent); color: var(--accent); }
-.rc h2 { font-weight: 900; text-transform: uppercase; font-size: var(--step-lead); letter-spacing: -.02em; margin-bottom: 14px; }
-.art-copy p { max-width: 46ch; }
-.art-copy p + p { margin-top: 12px; color: var(--muted); }
-.seal-btn { background: none; border: 0; color: var(--accent); font-weight: 700;
-  font-size: var(--step-body); cursor: pointer; padding: 0; border-bottom: 3px solid var(--accent); }
-.seal-btn:hover { color: var(--ink); border-color: var(--ink); }
-.seal-btn:disabled { color: var(--muted); border-color: var(--muted); cursor: default; }
-.art-copy .dim { font-size: var(--step-small); color: var(--muted); margin-left: 12px; }
-
-/* reel band: the moving picture */
-.reelband video { width: 100%; display: block; }
-.reelband .cap { font-size: var(--step-small); color: var(--muted); padding-top: 10px; }
-
-/* cta: one word is the button */
-.ctaword { display: block; font-weight: 900; text-transform: uppercase; letter-spacing: -.05em;
-  line-height: .88; font-size: clamp(4.2rem, 2rem + 12vw, 13rem); color: var(--accent);
-  background: none; border: 0; cursor: pointer;
-  padding: 0; text-align: left; width: 100%; }
-.ctaword:hover { color: var(--ink); }
-.ctaword .sub { font-size: var(--step-body); font-weight: 400; text-transform: none;
-  letter-spacing: 0; -webkit-text-stroke: 0; color: var(--muted); display: block;
-  margin-top: 18px; }
-.ctaword .sub code { font-size: var(--step-body); }
-
-/* footer: invitation over a cropped name */
-footer { padding-bottom: clamp(60px, 8vw, 120px); }
-footer .invite { font-size: var(--step-lead); max-width: 44ch; }
-footer .invite a { color: var(--accent); border-bottom: 2px solid var(--accent); }
-footer .inv-name { font-weight: 900; text-transform: uppercase; letter-spacing: -.05em;
-  line-height: .82; font-size: clamp(6rem, 3rem + 16vw, 19rem); color: var(--surface); margin-top: 40px; user-select: none; }
-footer .inv-name .last { color: var(--accent); }
-footer .fine { font-size: var(--step-small); color: var(--muted); margin-top: 26px; max-width: 88ch; }
-footer .fine code { color: var(--ink); }
-footer .fine b { color: var(--ink); font-weight: 400; }
-
-.toast { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%) translateY(8px);
-  background: var(--surface); border: 1px solid var(--accent); color: var(--accent);
-  font-family: var(--mono); font-size: var(--step-small); padding: 9px 16px;
-  opacity: 0; pointer-events: none; transition: opacity 140ms var(--ease), transform 140ms var(--ease); z-index: 9; }
-.toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
-
-@media (max-width: 820px) { .top { display: flex; position: absolute; top: 12px; right: 16px; left: auto; font-size: var(--step-small); }
-  .stair .st { margin-left: 0 !important; font-size: clamp(1.8rem, 6.4vw, 3.6rem); }
-  .hero { padding-top: 16vh; } .hero .word { font-size: 15.5vw; }
-  .stair .st { font-size: clamp(1.9rem, 5.8vw, 4.2rem); display: block; }
-  .rc-wrap { margin-bottom: 12px; } }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; }
-  .r { opacity: 1; transform: none; } }
-.panel{width:100%;aspect-ratio:12/5;background:linear-gradient(180deg,#0d0d0d,#151515);border:1px solid #242424;display:flex;align-items:center;justify-content:center}
-.panel span{font-weight:700;font-size:clamp(18px,2.4vw,34px);line-height:1;color:#8f8f8f;letter-spacing:.14em;text-transform:uppercase}
+:root{--ink:#0B1440;--blue:#1F4DFF;--orange:#FF4B14;--yellow:#FFD21F;color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#8CCBFF;color:var(--ink);font:17px/1.5 Chivo,Arial,sans-serif;overflow-x:clip}
+a{color:inherit}a:focus-visible,button:focus-visible{outline:4px solid var(--blue);outline-offset:3px}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+#tags span{position:absolute;left:0;top:0;padding:3px 9px;background:var(--ink);color:#fff;font-weight:700;font-size:14px;white-space:nowrap;pointer-events:none;opacity:0}
+header{position:absolute;z-index:3;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;padding:14px clamp(16px,4vw,56px)}
+header a{background:#fff;padding:10px 16px;font-weight:700;text-decoration:none}
+header a:first-child{font-weight:900;font-size:22px;padding:6px 14px}
+main{position:relative;padding:84px clamp(16px,4vw,56px) 40px;display:grid;gap:8px}
+.s{max-width:640px;background:#fff;padding:26px 28px 28px}
+main>canvas,#tags,#bar{display:none}
+main.live{display:block;padding:0;height:100vh;height:100svh;min-height:560px;overflow:hidden}
+.live>canvas,.live>#tags{display:block}
+.live .s{position:absolute;z-index:2;left:clamp(16px,4vw,56px);top:46%;transform:translateY(-50%);width:min(430px,calc(100% - 32px));visibility:hidden;opacity:0;transition:opacity .25s}
+.live .s.on{visibility:visible;opacity:1}
+.live #bar{position:absolute;z-index:3;left:clamp(16px,4vw,56px);right:clamp(16px,4vw,56px);bottom:20px;display:flex;gap:4px}
+#bar button{font:700 15px Chivo,Arial,sans-serif;border:0;background:#fff;color:var(--ink);min-height:48px;cursor:pointer}
+#play{flex:0 0 92px}#ch{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+#ch button{position:relative;padding:4px 10px;text-align:left;overflow:hidden}
+#ch i{position:absolute;inset:auto 0 0;height:6px;background:var(--orange);transform-origin:0 0;transform:scaleX(0)}
+h1,h2{margin:0;font-weight:900;line-height:1.02;text-wrap:balance}
+h1{font-size:clamp(34px,4.2vw,52px)}.s h2{font-size:clamp(28px,3vw,38px)}
+.s p{margin:14px 0 0}
+code{font:14px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.s code{display:block;margin-top:14px;padding-top:12px;border-top:2px solid var(--ink)}
+.band{position:relative;z-index:2;padding:clamp(48px,7vw,104px) max(4vw,16px)}
+.in{max-width:1240px;margin:auto}
+.band h2{font-size:clamp(34px,4.4vw,52px);max-width:16em}
+#trust{background:var(--ink);color:#fff}
+.adv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:36px 0 0;padding:0;list-style:none}
+.adv li{background:#fff;color:var(--ink);padding:20px}.adv li:first-child{background:var(--orange)}
+.adv b{display:block;font-size:22px;font-weight:900}
+.why{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;margin-top:44px}
+.why b{display:block;font-size:20px;margin-bottom:4px}
+#get{background:var(--yellow)}
+.cmd{display:flex;flex-wrap:wrap;gap:4px;margin-top:16px}h2+.cmd{margin-top:28px}
+.cmd code{background:var(--ink);color:#fff;font-size:18px;padding:16px 20px;flex:0 1 auto}
+.cmd button{font:700 17px Chivo,Arial,sans-serif;border:0;background:#fff;color:var(--ink);padding:0 24px;min-height:52px;cursor:pointer}
+footer{position:relative;z-index:2;background:var(--yellow);padding:0 max(4vw,16px) 28px;font-weight:700}footer .in,footer nav{display:flex;flex-wrap:wrap;gap:4px 28px}footer .in{justify-content:space-between;align-items:center}footer a{padding:10px 0}
+@media(max-width:760px){.live .s{top:auto;bottom:84px;transform:none;padding:18px 20px}#ch button{padding:0;font-size:0}.s p{margin-top:8px;font-size:16px;line-height:1.4}.adv{grid-template-columns:repeat(2,minmax(0,1fr))}.why{grid-template-columns:minmax(0,1fr);gap:20px}}
 </style>
 </head>
 <body>
-<div class="top">
-  <a href="#console">console</a>
-  <a href="#proof">proof</a>
-  <a href="https://github.com/tamld/g8s">github ↗</a>
-</div>
-
-<header class="hero wrap">
-  <h1 class="word r in">GATED<span class="crop">.</span><span class="caret"></span></h1>
-  <div class="foot">
-    <p class="support">g8s stands between your AI agents and your systems. <span class="rec">Every action authorized before it happens. Every refusal explained in a language machines parse. Every outcome provable after.</span></p>
-    <div class="action-row">
-      <button class="action" id="openConsole">Open the console</button>
-      <a class="action gr" href="gate-room.html">Enter the Gate Room ↗</a>
-    </div>
-  </div>
-</header>
-
-<main class="wrap">
-
-<section class="stair" id="what">
-  <span class="st r">Receipted.</span>
-  <span class="st r">Auditable.</span>
-  <span class="st r acc">Signed.</span>
-  <p class="st-mono r"><code>E_CLAIM_FENCE_STALE</code> — the refusal that taught the fence its manners</p>
-</section>
-
-<section id="compare">
-  <div class="compare">
-    <div class="side without r">
-      <h3>An agent without g8s</h3>
-      <p>It edits files nobody authorized. It touches paths outside the task. When something breaks,
-      the investigation starts with <em>“what did it even run?”</em> — and ends in guesses.</p>
-      <p>Compliance is a document. The gap between policy and behavior is where incidents live.</p>
-    </div>
-    <div class="side with r">
-      <h3>The same agent, gated</h3>
-      <p>Before it touches anything, it holds a receipt naming the exact paths, expiring in minutes.
-      Outside them: <code class="mark">E_DIFF_FIREWALL_OUT_OF_SCOPE</code> — refused in the moment, in a code an auditor reads.</p>
-      <p>Policy executes as gates. Every outcome carries its evidence. The investigation is a table.</p>
-    </div>
-  </div>
-</section>
-
-<section id="console">
-  <div class="callresp">
-    <div class="cr-head r">Call. <span class="r2">Response.</span><br>Every time.</div>
-    <p class="r" style="color:var(--muted); max-width:52ch; margin-bottom:26px">A faithful terminal — the transcript below is real g8s output from the session that built this page. Type into it.</p>
-    <div class="terminal r" data-ui>
-      <div class="bar"><span>operator@homelab — g8s session</span><span>interactive</span></div>
-      <div class="body" id="tbody"></div>
-      <div class="inputline"><span class="ps">$</span><input id="tin" autocomplete="off" spellcheck="false" placeholder="type a command — try: help"></div>
-      <div class="hints">try: <code>help</code> · <code>doctor</code> · <code>submit</code> · <code>receipt</code> · <code>fence</code> · <code>chaos</code> · <code>whoami</code></div>
-    </div>
-  </div>
-</section>
-
-<section id="proof">
-  <div class="stats">
-    <div class="srow r"><div class="num">11</div><div class="lbl">gates in CI, standing between every change and main<i>layer ownership · coverage ratchet · SAST triad · provenance · matrix</i></div></div>
-    <div class="srow r"><div class="num">97</div><div class="lbl">implicit state machines documented in one audit<i>the harness knows its own anatomy — docs/research/36</i></div></div>
-    <div class="srow r"><div class="num">6261</div><div class="lbl">telemetry rows in the dogfood ledger<i>g8s built g8s — the tool measures its own supply</i></div></div>
-    <div class="srow r"><div class="num">0</div><div class="lbl">runtime dependencies<i>one static binary · zero CGO · SLSA L2 attested releases</i></div></div>
-  </div>
-  <div class="terminal r" data-ui style="margin-top: 26px">
-    <div class="bar"><span>queue — every task recorded · SQLite WAL</span><span>real rows</span></div>
-    <table class="queue">
-      <tr><th>task</th><th>state</th><th>lane</th><th>receipt</th></tr>
-      <tr><td>4ed2017f</td><td class="g">WORKER_COMPLETED</td><td>cursor/composer-2.5</td><td>9636f68d</td></tr>
-      <tr><td>dba40b29</td><td class="g">WORKER_COMPLETED</td><td>cursor/composer-2.5</td><td>e9574675</td></tr>
-      <tr><td>656d8e02</td><td class="g">WORKER_COMPLETED</td><td>cursor/composer-2.5</td><td>5a41fd02</td></tr>
-    </table>
-  </div>
-</section>
-
-<section id="artifact">
-  <div class="artband">
-    <div class="rc-wrap">
-      <div class="rc" id="rc" data-ui>
-        <div class="rc-head"><span>Write receipt</span><span class="st">unsealed</span></div>
-        <div class="rc-row"><span>receipt_id</span><code>9636f68d-625e-4345-826d-272bae7e2561</code></div>
-        <div class="rc-row"><span>allowed_paths</span><code>internal/worker/**</code></div>
-        <div class="rc-row"><span>issued_to</span><code>task 4ed2017f · cursor/composer-2.5</code></div>
-        <div class="rc-row"><span>ttl</span><code>3300s · expires +55m</code></div>
-        <div class="rc-row"><span>consumed</span><code id="rc-consumed">false</code></div>
-        <div class="rc-hash" id="rc-hash">sha256: 9f2a7c41be04d8c6f31a55b0e7d92c48aa61f013b8c7e2d54f90a613c7eb42d1</div>
-        <div class="rc-seal" id="rc-seal">unsealed</div>
-      </div>
-    </div>
-    <div class="art-copy">
-      <h2>The whole idea, as an object.</h2>
-      <p>Before an agent touches anything, g8s mints this. It names the exact paths the agent may change,
-      expires in minutes, and is consumed by exactly one attempt. Inside your systems it is an authorization.
-      Here it is a promise you can read.</p>
-      <p><button class="seal-btn" id="sealBtn">seal it — watch the hash commit</button>
-      <span class="dim"><em>tilt with your cursor · fields are real, from today’s session</em></span></p>
-    </div>
-  </div>
-</section>
-
-<section id="reel">
-  <div class="reelband">
-    <h2 class="r" style="font-weight:900; text-transform:uppercase; font-size: var(--step-head); line-height:.92; letter-spacing:-.03em; margin-bottom:22px">One task,<br>gate to gate.</h2>
-    <video class="r" width="100%" muted autoplay loop playsinline preload="metadata" poster="assets/reel-poster.jpg" src="assets/g8s-reel.mp4"
-      style="display:block" aria-label="36-second replay of a real gated g8s session: dispatch, receipt, gate refusal, quarantine, retry, verify, commit"></video>
-    <div class="cap">36 seconds · one real task from today · dispatch → receipt → gate refusal → quarantine → retry → verify → commit. vo + score · captions on<button id="soundToggle" type="button" aria-pressed="false" style="background:none;border:1px solid var(--accent);color:var(--accent);padding:4px 12px;cursor:pointer;font:inherit;font-size:inherit;margin-left:10px">🔊 sound on</button></div>
-  </div>
-</section>
-
-<section id="quiet">
-  <figure style="margin:0">
-    <div class="panel" role="img" aria-label="The quiet before a verdict"><span>The quiet before a verdict</span></div>
-    <figcaption style="font-size:var(--step-small);color:var(--muted);padding-top:10px">the run is quiet until it isn’t — every silent second was gated</figcaption>
-  </figure>
-</section>
-
-<section id="cta">
-  <button class="ctaword" id="ctaBtn" title="copy install command">INSTALL<span class="sub"><code>brew install tamld/g8s/g8s</code> · curl · deb/rpm/apk · 30 seconds to your first gate</span></button>
-</section>
-
+<main id="top" aria-label="The story of g8s in seven scenes">
+<header><a href="#top">g8s</a><a href="#get">Install</a></header>
+<article class="s"><h1>You asked it to change one file.</h1><p>This city is your repository. Each block is a file. Whatever the AI agent touches turns orange.</p></article>
+<article class="s"><h2>Nothing stopped it at one.</h2><p>It fixed your file, then tidied the ones next to it, then followed a path out of the project. It meant well. You find out later.</p></article>
+<article class="s"><h2>Rewind. Now it needs a receipt.</h2><p>With g8s, the agent starts with nothing. You name the files it may change. The receipt is signed and works once.</p><code>g8s receipt issue --path "internal/config/*.go"</code></article>
+<article class="s"><h2>It works on a copy, never on yours.</h2><p>Each attempt gets its own Git worktree. If the agent wanders off again, it does so over there.</p></article>
+<article class="s"><h2>The gate reads the receipt, not the excuse.</h2><p>One file was named, three were changed, so the whole attempt is refused. A new receipt and one clean change get through.</p><code>E_DIFF_FIREWALL_OUT_OF_SCOPE</code></article>
+<article class="s"><h2>One building only you can unlock.</h2><p>Some files guard the gate itself. Since 0.29.0, changing them takes your key, your passphrase and you at the terminal. No agent can sign for you.</p><code>g8s s0 approve --request request.json</code></article>
+<article class="s"><h2>One file asked. One file changed.</h2><p>That is why you put a gate in front of an agent: so you can let it work without watching it.</p></article>
+<canvas id="c" aria-hidden="true"></canvas><div id="tags" aria-hidden="true"></div>
+<nav id="bar" aria-label="Scenes"><button id="play" type="button">Pause</button><div id="ch"></div></nav>
 </main>
-
-<footer class="wrap">
-  <p class="invite r">Read the governance model, the audit, and the ledger — <a href="https://github.com/tamld/g8s/tree/main/docs">all of it is public.</a>
-  The harness that gates your agents built itself under its own gates.</p>
-  <div class="inv-name r">g8<span class="last">s</span></div>
-  <p class="fine">provenance — <b>11</b>: <code>.github/workflows/quality.yml</code> · <b>97</b>: <code>docs/research/36-implicit-state-machines.md</code> · <b>6261</b>: <code>tools/dogfood_provenance</code> · <b>0 deps</b>: <code>manifest.json</code> · releases: SLSA L2 attested, cosign-signed · version <b>0.23.0</b> — claims machine-checked at deploy time (meta contract, ADR-0040)</p>
-</footer>
-
-<div class="toast" id="toast">copied</div>
-
+<section class="band" id="trust"><div class="in">
+<h2>Do not take our word for it. Read what we got wrong.</h2>
+<ul class="adv">
+<li><b>Critical</b>Workers inherited the operator's MCP servers. Fixed in 0.28.0.</li>
+<li><b>High</b>Read-only was not enforced for some agent CLIs. Fixed in 0.28.0.</li>
+<li><b>High</b>On Windows, a prompt could reach cmd.exe. Fixed in 0.28.0.</li>
+<li><b>Medium</b>Delivery followed links left by a worker. Fixed in 0.29.0.</li>
+</ul>
+<div class="why">
+<div><b>Published by us</b>We found these in our own reviews and wrote them up. <a href="https://github.com/tamld/g8s/security/advisories">Read all four</a></div>
+<div><b>Open to check</b>MIT licence, full source. Each release has checksums and a signature you can verify.</div>
+<div><b>Honest about limits</b>g8s does not make the model right. On Windows there is no operating system write jail, only the copy and the gate.</div>
+</div></div></section>
+<section class="band" id="get"><div class="in"><h2>Put the gate in before the next prompt.</h2>
+<div class="cmd"><code>brew install tamld/g8s/g8s</code><button type="button">Copy</button></div>
+<div class="cmd"><code>irm https://raw.githubusercontent.com/tamld/g8s/main/scripts/install.ps1 | iex</code><button type="button">Copy</button></div>
+<p>The first line is for macOS and Linux, the second for Windows PowerShell. <a href="https://github.com/tamld/g8s/releases">Other packages and checksums</a></p></div></section>
+<footer><div class="in"><span>g8s <span id="ver">latest release</span>, MIT licence</span><nav aria-label="More"><a href="/gate-room.html">Walk through the Gate Room</a><a href="/assets/g8s-reel.mp4">Watch a real run, 36 seconds</a><a href="https://github.com/tamld/g8s">GitHub</a></nav></div></footer>
 <script>
-document.getElementById('openConsole').addEventListener('click', () => {
-  document.getElementById('console').scrollIntoView({ behavior: 'smooth' });
-});
-
-/* ===== terminal — faithful g8s transcripts ===== */
-const OUT = document.getElementById('tbody'), IN = document.getElementById('tin');
-function line(html, cls) { const d = document.createElement('code');
-  d.className = 'line ' + (cls || ''); d.innerHTML = html; OUT.appendChild(d); OUT.scrollTop = OUT.scrollHeight; }
-const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-const cc = s => esc(s).replace(/(E_[A-Z_]+)/g, '<span class="t-err">$1</span>');
-const CMDS = {
-  help: () => [
-    ['g8s — the gatekeepers. commands (faithful subset):', 't-ink'],
-    ['  doctor    diagnostic health + environment checks', ''],
-    ['  submit    queue a task — durable, idempotent, permission-scoped', ''],
-    ['  receipt   issue a single-use, path-scoped write receipt', ''],
-    ['  verify    verifier-class acceptance checks — verdicts carry evidence', ''],
-    ['  fence     claim-fence: stale-renewal protection, two writers one owner', ''],
-    ['  chaos     what a rogue agent looks like inside g8s', ''],
-    ['  whoami    identity + containment tier', ''],
-    ['  clear     wipe the pane', 't-dim'],
-  ],
-  doctor: () => [
-    ['$ g8s doctor --json', 't-gate'],
-    ['{ "v": 1, "kind": "doctor", "ok": true,', ''],
-    ['  "data": { "binary": "0.23.0", "cgo": false, "state_db": "ok (wal)",', ''],
-    ['            "providers": ["agy","cursor","codex","9router"], "receipts": "ready" },', ''],
-    ['  "checks": [ {"id":"state-db","ok":true}, {"id":"providers","ok":true},', ''],
-    ['              {"id":"receipt-cli","ok":true}, {"id":"isolation","ok":true} ] }', ''],
-    ['ok — 4/4 checks passed (real capture, v0.23.0)', 't-dim'],
-  ],
-  submit: () => [
-    ['$ g8s submit --provider cursor --model composer-2.5 \\', 't-gate'],
-    ['    -permission workspace_write --receipt-id 9636f68d --json', ''],
-    ['{ "kind": "task", "state": "QUEUED",', ''],
-    ['  "data": { "task_id": "656d8e02-7832-405d-95c0-37dcc2836c2b",', ''],
-    ['            "claim": "single-winner (SQLite WAL)", "timeout": "3000s" } }', ''],
-    ['queued. one attempt = one worktree = one receipt.', 't-dim'],
-  ],
-  receipt: () => [
-    ['$ g8s receipt issue --path "internal/worker/**" --ttl 3300', 't-gate'],
-    ['{ "receipt_id": "9636f68d-625e-4345-826d-272bae7e2561",', ''],
-    ['  "allowed_paths": ["internal/worker/**"], "expires_at": "+55m",', ''],
-    ['  "consumed": false }', ''],
-    ['single-use. path-scoped. outside it, the fence answers in code:', 't-dim'],
-    ['  E_DIFF_FIREWALL_OUT_OF_SCOPE: 2 files outside receipt scope', 't-err'],
-  ],
-  verify: () => [
-    ['$ g8s verify --task 656d8e02 --json', 't-gate'],
-    ['{ "ok": true, "verifier": "acceptance-matrix", "checks": 6, "passed": 6,', ''],
-    ['  "evidence": "worktree diff + gates" }', ''],
-    ['a verdict without evidence is treated as a failure — by design.', 't-dim'],
-  ],
-  fence: () => [
-    ['$ g8s coordinator claims --renew task-4ed2017f', 't-gate'],
-    ['{ "state": "active", "holder": "coordinator-a", "expires_at": "+45m" }', ''],
-    ['another holder renews → the stale claim is refused, loudly:', ''],
-    ['  E_CLAIM_FENCE_STALE: claim fence renewal rejected', 't-err'],
-    ['two writers, one owner, zero silent overwrites.', 't-dim'],
-  ],
-  chaos: () => [
-    ['$ g8s chaos --simulate "agent writes outside scope"', 't-warn'],
-    ['attempt 1 → agent writes docs/unauthorized.md', ''],
-    ['  gate: E_DIFF_FIREWALL_OUT_OF_SCOPE — write refused, attempt failed', 't-err'],
-    ['attempt 2 → agent acts after receipt TTL', ''],
-    ['  gate: E_RECEIPT_EXPIRED — expired is expired. refused', 't-err'],
-    ['attempt 3 → second coordinator renews a live claim', ''],
-    ['  gate: E_CLAIM_FENCE_STALE — renewal rejected, original owner intact', 't-err'],
-    ['the rogue agent ends with: 0 writes landed, 3 typed refusals, full audit trail.', 't-gate'],
-    ['that is the whole product. the rest is plumbing.', 't-dim'],
-  ],
-  whoami: () => [
-    ['$ g8s whoami', 't-gate'],
-    ['operator @ F0 — full trust. exclusive: commits, receipts, promotion.', ''],
-    ['F1 workers: queue claim · CAS lease · path-scoped receipt · killable pgid.', ''],
-    ['F2 shares the F1 boundary. F0↔F2 = 0 direct edges. 1 issue = 1 worker = 1 receipt.', 't-dim'],
-  ],
-};
-CMDS._unknown = c => [['g8s: unknown command: ' + c, 't-warn'], ["try 'help' — every refusal is typed; none are silent.", 't-dim']];
-function typeCmd(cmd, cb) {
-  const ps = document.createElement('code'); ps.className = 'line t-gate'; ps.textContent = '$ ' + cmd;
-  OUT.appendChild(ps); OUT.scrollTop = OUT.scrollHeight;
-  setTimeout(() => { (CMDS[cmd] || CMDS._unknown(cmd)).forEach((l, i) =>
-    setTimeout(() => line(cc(l[0]), l[1]), i * 50));
-    setTimeout(cb, (CMDS[cmd] ? CMDS[cmd].length : 4) * 50 + 60); }, 140);
-}
-line('g8s — the gatekeepers. this pane replays real captures; only your keystrokes are yours.', 't-dim');
-(CMDS.help()).forEach(l => line(cc(l[0]), l[1]));
-(CMDS.doctor()).forEach(l => line(cc(l[0]), l[1]));
-IN.addEventListener('keydown', e => {
-  if (e.key !== 'Enter') return;
-  const raw = IN.value.trim().toLowerCase(); IN.value = '';
-  if (!raw) return;
-  const cmd = raw.split(/\s+/)[0];
-  typeCmd(raw, () => { if (cmd === 'clear') OUT.innerHTML = ''; });
-});
-document.querySelectorAll('.terminal .hints code').forEach(c => c.addEventListener('click', () => {
-  IN.value = c.textContent; IN.focus();
-}));
-
-/* ===== receipt artifact ===== */
-const rc = document.getElementById('rc'), rcWrap = document.querySelector('.rc-wrap');
-rcWrap.addEventListener('pointermove', e => {
-  const r = rc.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
-  rc.style.transform = `rotateY(${x * 14}deg) rotateX(${-y * 10}deg)`;
-});
-rcWrap.addEventListener('pointerleave', () => { rc.style.transform = 'rotateY(0) rotateX(0)'; });
-const sealBtn = document.getElementById('sealBtn');
-sealBtn.addEventListener('click', () => {
-  sealBtn.disabled = true; sealBtn.textContent = 'committing hash…';
-  const hash = document.getElementById('rc-hash');
-  const target = 'sha256: 4c7a1f9be20d8451c3a67b09e2d51faa7c0481e3b2d9f60a15c843ebd7ea92cf';
-  const chars = '0123456789abcdef'; let i = 0;
-  const iv = setInterval(() => {
-    i += 3;
-    hash.textContent = 'sha256: ' + target.slice(7, 7 + i) + chars.split('').sort(() => Math.random() - .5).join('').slice(0, Math.max(0, 64 - i));
-    if (i >= 64) {
-      clearInterval(iv);
-      hash.textContent = 'sha256: ' + target.slice(7);
-      rc.classList.add('rc-sealed');
-      document.getElementById('rc-seal').textContent = 'sealed';
-      document.getElementById('rc-consumed').textContent = 'true — consumed by attempt 1';
-      sealBtn.textContent = 'sealed. the agent may now write — paths, ttl, hash all bound.';
-      const t = document.getElementById('toast'); t.textContent = 'receipt sealed — authorization minted';
-      t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 1500);
-    }
-  }, 24);
-});
-
-/* ===== reel: autoplay in view ===== */
-const reelV = document.querySelector('.reelband video');
-if (reelV) {
-  const rio = new IntersectionObserver(es => es.forEach(en => {
-    if (en.isIntersecting) reelV.play().catch(() => {}); else reelV.pause();
-  }), { threshold: .35 });
-  rio.observe(reelV);
-}
-
-/* ===== reveal + stagger ===== */
-const rev = new IntersectionObserver(es => es.forEach(en => {
-  if (en.isIntersecting) { en.target.classList.add('in'); rev.unobserve(en.target); }
-}), { threshold: .12 });
-document.querySelectorAll('.r').forEach((el, i) => {
-  el.style.transitionDelay = (i % 3) * 70 + 'ms';
-  rev.observe(el);
-});
-
-/* ===== cta ===== */
-document.getElementById('ctaBtn').addEventListener('click', () => {
-  navigator.clipboard && navigator.clipboard.writeText('brew install tamld/g8s/g8s');
-  const t = document.getElementById('toast'); t.textContent = 'copied — 30 seconds to your first gate';
-  t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 1500);
+document.getElementById('ver').textContent = document.querySelector('meta[name="g8s:version"]').content;
+document.querySelectorAll('.cmd button').forEach(b => b.onclick = async () => {
+  try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
 });
 </script>
-<script>const _rv=document.querySelector('#reel video'),_rb=document.getElementById('soundToggle');_rb.addEventListener('click',()=>{_rv.muted=!_rv.muted;_rb.textContent=_rv.muted?'🔊 sound on':'🔊 sound off';_rb.setAttribute('aria-pressed',String(!_rv.muted));});</script>
+<script type="module" src="/assets/story.js"></script>
 </body>
 </html>
