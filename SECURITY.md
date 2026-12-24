@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | --- | --- |
-| Latest release (0.29.x) | yes |
-| 0.28.x and older | no, please upgrade |
+| [Latest release](https://github.com/tamld/g8s/releases/latest) | yes |
+| Every older version | no, please upgrade |
 
 Fixes ship in a new release only. Versions up to 0.27.1 have three published vulnerabilities, one of them critical, and 0.28.0 has one. See the [advisories](https://github.com/tamld/g8s/security/advisories).
 
