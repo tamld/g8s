@@ -11,13 +11,13 @@
 <style>
 :root{--ink:#0B1440;--blue:#1F4DFF;--orange:#FF4B14;--yellow:#FFD21F;color-scheme:light}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:#8CCBFF;color:var(--ink);font:17px/1.5 Chivo,Arial,sans-serif;overflow-x:clip}
+body{margin:0;background:#DCE9FF;color:var(--ink);font:17px/1.5 Chivo,Arial,sans-serif;overflow-x:clip}
 a{color:inherit}a:focus-visible,button:focus-visible{outline:4px solid var(--blue);outline-offset:3px}
 canvas{position:absolute;inset:0;width:100%;height:100%}
 #tags span{position:absolute;left:0;top:0;padding:3px 9px;background:var(--ink);color:#fff;font-weight:700;font-size:14px;white-space:nowrap;pointer-events:none;opacity:0}
 header{position:absolute;z-index:3;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;padding:14px clamp(16px,4vw,56px)}
 header a{background:#fff;padding:10px 16px;font-weight:700;text-decoration:none}
-header a:first-child{font-weight:900;font-size:22px;padding:6px 14px}
+header a:first-child{font-weight:900;font-size:22px;padding:6px 14px}header a span{font-size:15px;font-weight:700;margin-left:12px}header a[href="#get"]{background:var(--yellow)}
 main{position:relative;padding:84px clamp(16px,4vw,56px) 40px;display:grid;gap:8px}
 .s{max-width:640px;background:#fff;padding:26px 28px 28px}
 main>canvas,#tags,#bar{display:none}
@@ -29,7 +29,7 @@ main.live{display:block;padding:0;height:100vh;height:100svh;min-height:560px;ov
 #bar button{font:700 15px Chivo,Arial,sans-serif;border:0;background:#fff;color:var(--ink);min-height:48px;cursor:pointer}
 #play{flex:0 0 92px}#ch{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 #ch button{position:relative;padding:4px 10px;text-align:left;overflow:hidden}
-#ch i{position:absolute;inset:auto 0 0;height:6px;background:var(--orange);transform-origin:0 0;transform:scaleX(0)}
+#ch i{position:absolute;inset:auto 0 0;height:6px;background:var(--blue);transform-origin:0 0;transform:scaleX(0)}
 h1,h2{margin:0;font-weight:900;line-height:1.02;text-wrap:balance}
 h1{font-size:clamp(34px,4.2vw,52px)}.s h2{font-size:clamp(28px,3vw,38px)}
 .s p{margin:14px 0 0}
@@ -40,7 +40,7 @@ code{font:14px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 .band h2{font-size:clamp(34px,4.4vw,52px);max-width:16em}
 #trust{background:var(--ink);color:#fff}
 .adv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:36px 0 0;padding:0;list-style:none}
-.adv li{background:#fff;color:var(--ink);padding:20px}.adv li:first-child{background:var(--orange)}
+.adv li{background:#fff;color:var(--ink);padding:20px}
 .adv b{display:block;font-size:22px;font-weight:900}
 .why{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;margin-top:44px}
 .why b{display:block;font-size:20px;margin-bottom:4px}
@@ -49,12 +49,12 @@ code{font:14px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 .cmd code{background:var(--ink);color:#fff;font-size:18px;padding:16px 20px;flex:0 1 auto}
 .cmd button{font:700 17px Chivo,Arial,sans-serif;border:0;background:#fff;color:var(--ink);padding:0 24px;min-height:52px;cursor:pointer}
 footer{position:relative;z-index:2;background:var(--yellow);padding:0 max(4vw,16px) 28px;font-weight:700}footer .in,footer nav{display:flex;flex-wrap:wrap;gap:4px 28px}footer .in{justify-content:space-between;align-items:center}footer a{padding:10px 0}
-@media(max-width:760px){.live .s{top:auto;bottom:84px;transform:none;padding:18px 20px}#ch button{padding:0;font-size:0}.s p{margin-top:8px;font-size:16px;line-height:1.4}.adv{grid-template-columns:repeat(2,minmax(0,1fr))}.why{grid-template-columns:minmax(0,1fr);gap:20px}}
+@media(max-width:760px){header a span{display:block;margin:0;font-size:13px}.live .s{top:auto;bottom:84px;transform:none;padding:18px 20px}#ch button{padding:0;font-size:0}.s p{margin-top:8px;font-size:16px;line-height:1.4}.adv{grid-template-columns:repeat(2,minmax(0,1fr))}.why{grid-template-columns:minmax(0,1fr);gap:20px}}
 </style>
 </head>
 <body>
 <main id="top" aria-label="The story of g8s in seven scenes">
-<header><a href="#top">g8s</a><a href="#get">Install</a></header>
+<header><a href="#top">g8s<span>The gate for AI coding agents</span></a><a href="#get">Install</a></header>
 <article class="s"><h1>You asked it to change one file.</h1><p>This city is your repository. Each block is a file. Whatever the AI agent touches turns orange.</p></article>
 <article class="s"><h2>Nothing stopped it at one.</h2><p>It fixed your file, then tidied the ones next to it, then followed a path out of the project. It meant well. You find out later.</p></article>
 <article class="s"><h2>Rewind. Now it needs a receipt.</h2><p>With g8s, the agent starts with nothing. You name the files it may change. The receipt is signed and works once.</p><code>g8s receipt issue --path "internal/config/*.go"</code></article>

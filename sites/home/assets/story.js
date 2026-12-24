@@ -1,5 +1,7 @@
 // The g8s story: one continuous scene, played as a film.
 // Everything is a function of p (0..6), the position in the story.
+// Colours carry the meaning: blue is your code, orange is what the agent touched, yellow is what only
+// a person controls. A light background means a gate is there, a dark one means nothing stops the agent.
 import * as T from './vendor/three.module.js';
 const cl=x=>Math.min(1,Math.max(0,x)), ss=x=>{x=cl(x);return x*x*(3-2*x)}, seg=(p,a,b)=>ss((p-a)/(b-a)), mix=(a,b,t)=>a+(b-a)*t;
 const V=(x,y,z)=>new T.Vector3(x,y,z), C=h=>new T.Color(h);
@@ -10,7 +12,7 @@ const calm=matchMedia('(prefers-reduced-motion: reduce)');
 const R=new T.WebGLRenderer({canvas:cv,antialias:true});
 R.setPixelRatio(Math.min(devicePixelRatio,1.75));R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap;
 const S=new T.Scene(),cam=new T.PerspectiveCamera(36,1,.1,200);
-S.background=C('#8CCBFF');
+S.background=C('#DCE9FF');
 S.add(new T.HemisphereLight(0xffffff,0x8fa2ff,1.7));
 const sun=new T.DirectionalLight(0xffffff,2.6);sun.position.set(-9,20,12);sun.target.position.set(1,0,0);sun.castShadow=true;
 sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-19,right:19,top:15,bottom:-15,near:1,far:60});sun.shadow.bias=-.0006;sun.shadow.normalBias=.03;
@@ -57,14 +59,17 @@ function ASKZ(){return at(ASK).z}
 const gate=new T.Group();gate.position.set(1.2,0,ASKZ());
 const post=z=>{const b=box(.6,4.2,.6,dk);b.position.set(0,2.1,z);return b},beam=box(.8,.8,4.4,dk);beam.position.y=4.2;
 const lamp=new T.Mesh(new T.SphereGeometry(.3,18,18),new T.MeshBasicMaterial({color:'#fff'}));lamp.position.set(.5,4.2,0);
-const arm=new T.Group();arm.position.set(0,1.1,-1.6);for(let i=0;i<7;i++){const b=box(.22,.32,.44,mat(i%2?'#fff':ORANGE));b.position.z=.3+i*.44;arm.add(b)}
+const arm=new T.Group();arm.position.set(0,1.1,-1.6);for(let i=0;i<7;i++){const b=box(.22,.32,.44,mat(i%2?'#fff':INK));b.position.z=.3+i*.44;arm.add(b)}
+const sc=document.createElement('canvas');sc.width=512;sc.height=128;const stx=new T.CanvasTexture(sc);stx.colorSpace=T.SRGBColorSpace;
+const drawSign=()=>{const x=sc.getContext('2d');x.fillStyle='#1F4DFF';x.fillRect(0,0,512,128);x.fillStyle='#fff';x.font='900 112px Chivo,Arial';x.textAlign='center';x.fillText('g8s',256,102);stx.needsUpdate=true};drawSign();document.fonts?.ready.then(drawSign);
+const sign=new T.Mesh(new T.PlaneGeometry(3.6,.9),new T.MeshBasicMaterial({map:stx}));sign.position.set(.41,4.95,0);sign.rotation.y=Math.PI/2;const sb=box(.8,.96,3.7,mat(BLUE));sb.position.y=4.95;gate.add(sign,sb);
 gate.add(post(-1.9),post(1.9),beam,lamp,arm);S.add(gate);
 const pk=[ASK,...strays].map(()=>{const b=box(.92,.92,.92,mat(ORANGE));S.add(b);return b});
 
 // The core and the human key.
 const bars=new T.Group();for(let i=0;i<12;i++){const s=Math.floor(i/4),b=box(.07,3.7,.07,dk),e=-.66+(i%4)*.44;const p=[[e,-.66],[e,.66],[-.66,e]][s];b.position.set(p[0],1.85,p[1]);bars.add(b)}
 const cap=box(1.5,.12,1.5,dk);cap.position.y=3.7;bars.add(cap);repo.g.add(bars);
-const key=new T.Group(),km=mat('#FFFFFF');const bow=new T.Mesh(new T.TorusGeometry(.42,.14,12,28),km);bow.position.y=1.5;const st=box(.2,1.6,.2,km);st.position.y=.4;const t1=box(.5,.18,.2,km);t1.position.set(.28,-.2,0);const t2=box(.36,.18,.2,km);t2.position.set(.22,.12,0);
+const key=new T.Group(),km=mat(YELLOW);const bow=new T.Mesh(new T.TorusGeometry(.42,.14,12,28),km);bow.position.y=1.5;const st=box(.2,1.6,.2,km);st.position.y=.4;const t1=box(.5,.18,.2,km);t1.position.set(.28,-.2,0);const t2=box(.36,.18,.2,km);t2.position.set(.22,.12,0);
 key.add(bow,st,t1,t2);key.traverse(o=>{if(o.isMesh)o.castShadow=true});S.add(key);
 
 // Labels that follow things.
@@ -75,7 +80,7 @@ const L=[tag('the file you asked for',anchor(RX+at(ASK).x,H[ASK]+.7,at(ASK).z),0
  tag('your repository',anchor(RX-2,3.4,-3.6),0,p=>p>2.65&&p<3.4),tag('its own copy',anchor(CX+1,3.4,-3.6),0,p=>p>2.75&&p<3.4),tag('not on the receipt',pk[2],1.2,p=>p>3.8&&p<4.12),tag('your key',key,2.3,p=>p>4.75&&p<5.2),tag('the one file that changed',anchor(RX+at(ASK).x,H[ASK]+.75,at(ASK).z),0,p=>p>5.85)];
 
 const SHOT=[[V(5,9,15),V(-5.4,1.2,0)],[V(-3,16,15),V(-5.4,0,-2.6)],[V(1.4,5,12.4),V(-.6,3.1,3.4)],[V(17,13,17),V(3.4,0,-.5)],[V(7.4,5.6,12.5),V(1.2,1.5,1.4)],[V(-11,9,14),V(-6,3,0)],[V(4,10,16),V(-5.4,.8,0)]];
-const BG=['#8CCBFF','#111C66','#FFD21F','#FFD21F','#FFD21F','#FF8FB1','#8CCBFF'].map(C);
+const BG=['#DCE9FF','#0B1440','#DCE9FF','#DCE9FF','#DCE9FF','#DCE9FF','#DCE9FF'].map(C);
 const home=V(-.6,2.9,3.6),q=new T.Object3D(),col=C('#fff'),v=V(0,0,0),look=V(0,0,0);
 const shade=i=>i===MID?YELLOW:i%3?BLUE:SKY;
 
