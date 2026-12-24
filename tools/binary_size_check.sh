@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 #
-# tools/binary_size_check.sh — machine binding for the README "<20 MiB per
+# tools/binary_size_check.sh — machine binding for the README "<25 MiB per
 # release architecture" binary-size claim (D-6, #986 / docs/claims.yml
 # claim-binary-size-per-arch).
 #
 # Builds (or measures) the stripped release binary exactly like
 # .goreleaser.yaml does (CGO_ENABLED=0, ldflags "-s -w") and enforces a STRICT
 # per-architecture size bound: the binary must be strictly smaller than the
-# bound, matching the "<20 MiB" wording.
+# bound, matching the "<25 MiB" wording.
 #
 # Usage:
 #   tools/binary_size_check.sh                    # build + check the host platform target
@@ -21,7 +21,7 @@
 #                      via GOOS/GOARCH; CGO_ENABLED=0 pure Go, so any host can check any target)
 #   --all-targets      check the full release matrix: darwin/amd64 darwin/arm64
 #                      linux/amd64 linux/arm64 windows/amd64 windows/arm64
-#   --limit-bytes <N>  override the bound (default: 20971520 = 20 MiB, or
+#   --limit-bytes <N>  override the bound (default: 26214400 = 25 MiB, or
 #                      G8S_BINARY_SIZE_LIMIT_BYTES); binary must be STRICTLY smaller
 #
 # Exit codes:
@@ -38,7 +38,7 @@ NC='\033[0m'
 log_error() { echo -e "${RED}[ERROR]${NC} $*" >&2; }
 log_ok() { echo -e "${GREEN}[OK]${NC} $*"; }
 
-DEFAULT_LIMIT_BYTES=20971520  # 20 MiB — the README/claims.yml bound
+DEFAULT_LIMIT_BYTES=26214400  # 25 MiB — the README/claims.yml bound
 LIMIT_BYTES="${G8S_BINARY_SIZE_LIMIT_BYTES:-$DEFAULT_LIMIT_BYTES}"
 
 # Release matrix — must mirror the `builds:` entries in .goreleaser.yaml.

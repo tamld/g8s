@@ -14,7 +14,7 @@
 * **Persona C (Enterprise Security Administrator)**: Requiring strict audit trails, zero-leakage prompt redaction, and time-limited, path-scoped write delegation.
 
 ## 4. Core Value Propositions (USP)
-1. **Zero CGO, Single Static Binary**: Distributed as a single <25MB standalone binary with no runtime dependencies.
+1. **Zero CGO, Single Static Binary**: Distributed as a single <25 MiB standalone binary with no runtime dependencies.
 2. **Symmetric Zero-Trust Architecture (`F0` Control Plane ↔ `F1` Data Plane)**:
    * **Worker (`F1`) Trust via Physical Containment**: Locked into isolated git worktrees and path-scoped single-use `WriteReceipt`s (`AllowedPaths`).
    * **Supervisor (`F0`) Trust via Information Firewall & Boundary Schemas**: F0 never touches raw execution logs. Iteration rounds are free in count/topology, while Go code strictly enforces `BriefSchema` (`D1..Dn` downward) and `RoundReceiptSchema` (lossless failure/DoD signal upward, zero mechanical noise) at every round boundary and commitment gate (`T0–T4`).

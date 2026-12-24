@@ -654,6 +654,13 @@ jobs:
           GOOS=darwin go build ./...
           GOOS=windows go build ./...
 
+      # The README states the binary size, so every release target is measured (#1126).
+      - name: Binary size claim, all release targets
+        if: env.CI_LANE != 'docs'
+        run: |
+          bash tools/binary_size_check_test.sh
+          bash tools/binary_size_check.sh --all-targets
+
   verify:
     name: Verify Gate
     needs: [path-scope, quality, quality-windows, cross-platform, coverage-ratchet]

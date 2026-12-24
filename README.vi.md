@@ -4,7 +4,7 @@
 
 # g8s (The Gatekeepers) — Bản tiếng Việt
 
-> **Hạ tầng Thực thi Zero-Trust & Tự cải tiến Có Kiểm chứng cho AI Agent tự hành (<20 MiB binary release thuần Go đã strip theo từng kiến trúc — kiểm chứng bởi tools/binary_size_check.sh) — kết hợp sandbox nhân OS (`Seatbelt` / `bwrap`+Landlock / `JobObject`), biên nhận mật mã Ed25519, và tường lửa Git worktree.**  
+> **Hạ tầng Thực thi Zero-Trust & Tự cải tiến Có Kiểm chứng cho AI Agent tự hành (một binary tĩnh thuần Go, khoảng 19 đến 21 MiB mỗi kiến trúc và được giữ dưới 25 MiB bởi tools/binary_size_check.sh) — kết hợp sandbox nhân OS (`Seatbelt` / `bwrap`+Landlock / `JobObject`), biên nhận mật mã Ed25519, và tường lửa Git worktree.**  
 > *"k8s điều phối container tính toán của bạn; g8s điều phối các AI subagent của bạn."*
 
 <p align="center">
@@ -92,7 +92,7 @@ Khi các AI agent tự hành (Claude, GPT, Codex, Gemini) thực thi công việ
 
 ## 4. Cài đặt
 
-`g8s` được phân phối dưới dạng một file binary tĩnh thuần Go (<20 MiB bản release đã strip theo từng kiến trúc — kiểm chứng bởi tools/binary_size_check.sh), không cần CGO hay thư viện runtime dùng chung (yêu cầu `git` cho worktree isolation; tùy chọn `bwrap` trên Linux). Chọn một đường dẫn cài đặt dưới đây; các bản phát hành cũng kèm `checksums.txt`, `checksums.txt.sigstore.json`, và file SPDX SBOM cùng với từng gói nén ([GitHub Releases](https://github.com/tamld/g8s/releases)).
+`g8s` được phân phối dưới dạng một file binary tĩnh thuần Go (khoảng 19 đến 21 MiB mỗi kiến trúc, được giữ dưới 25 MiB bởi tools/binary_size_check.sh), không cần CGO hay thư viện runtime dùng chung (yêu cầu `git` cho worktree isolation; tùy chọn `bwrap` trên Linux). Chọn một đường dẫn cài đặt dưới đây; các bản phát hành cũng kèm `checksums.txt`, `checksums.txt.sigstore.json`, và file SPDX SBOM cùng với từng gói nén ([GitHub Releases](https://github.com/tamld/g8s/releases)).
 
 ### Cài đặt một dòng (khuyên dùng)
 

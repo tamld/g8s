@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Test suite for tools/binary_size_check.sh (D-6, #986).
-# Validates the machine binding for the "<20 MiB per release architecture"
+# Validates the machine binding for the "<25 MiB per release architecture"
 # README/claims.yml claim:
 #   (1) --binary fixture within the default bound         -> exit 0
 #   (2) --binary fixture above a tighter --limit-bytes    -> exit 1 + bound-exceeded message
@@ -10,7 +10,7 @@
 #   (4) --binary missing file                             -> exit 2
 #   (5) unknown --target                                  -> exit 2 (release matrix enforced)
 #   (6) unknown argument                                  -> exit 2
-#   (7) real host build with the default 20 MiB bound     -> exit 0 (the claim itself; SKIP if no go)
+#   (7) real host build with the default 25 MiB bound     -> exit 0 (the claim itself; SKIP if no go)
 #
 set -uo pipefail
 
@@ -55,10 +55,10 @@ trap 'chmod -R u+rwX "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 head -c 2048 /dev/zero > "$TMP/blob_2048.bin" 2>/dev/null || printf '%2048s' '' > "$TMP/blob_2048.bin"
 head -c 100 /dev/zero > "$TMP/blob_100.bin" 2>/dev/null || printf '%100s' '' > "$TMP/blob_100.bin"
 
-# (1) 2048-byte fixture vs default 20 MiB bound -> exit 0
+# (1) 2048-byte fixture vs default 25 MiB bound -> exit 0
 run_case \
-    "(1) small fixture within the default 20 MiB bound passes" 0 \
-    "20971520 bytes" \
+    "(1) small fixture within the default 25 MiB bound passes" 0 \
+    "26214400 bytes" \
     bash "$GATE" --binary "$TMP/blob_2048.bin"
 
 # (2) 2048-byte fixture vs tighter 1024-byte bound -> exit 1 + typed message
@@ -97,13 +97,13 @@ run_case \
     "unknown argument" \
     bash "$GATE" --bogus
 
-# (7) real host build vs the default 20 MiB bound — the claim proof itself.
+# (7) real host build vs the default 25 MiB bound — the claim proof itself.
 # Mirrors the gofumpt_check_test.sh SKIP convention when prerequisites are absent.
 if ! command -v go >/dev/null 2>&1; then
     echo "SKIP (7): go toolchain not available — real-build claim proof needs go"
 else
     run_case \
-        "(7) real host-target release build stays under the 20 MiB bound (claim proof)" 0 \
+        "(7) real host-target release build stays under the 25 MiB bound (claim proof)" 0 \
         "bound" \
         bash "$GATE"
 fi
