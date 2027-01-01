@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.2] - 2027-01-02
+
 ### Fixed
 
 - **A worker that lost its lease can no longer write over the next attempt.** Heartbeats, verdicts, exported results and the start of a provider name the lease or the attempt, and the database refuses an old one.

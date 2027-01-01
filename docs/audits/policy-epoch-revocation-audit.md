@@ -32,7 +32,7 @@ So: **epoch-bump (charter) is new-grants-only in theory and no-grants in practic
 
 **Final gate (`g8s deliver`)**: verifies receipt signature+expiry (`cmd/g8s/deliver.go:368-388`), path scope (`:390-445`), TCB trust root (`:448-465`), git HEAD CAS (`:474-520`), exactly-once delivery fence (`internal/controlplane/lifecycle.go:1080-1117`). It does **not** re-validate the mesh claim fence, the lease, the task's cancel state, or any charter epoch. Delivery after mid-flight revocation (short of receipt expiry) succeeds.
 
-> **Changed after this audit (#1146, after 0.29.1):** `g8s deliver` holds the mesh claim during the write, refuses a stale one, and compares the state, the attempt and the result of the task in the same transaction. Charter epochs are still not checked at delivery.
+> **Changed after this audit (#1146, in 0.29.2):** `g8s deliver` holds the mesh claim during the write, refuses a stale one, and compares the state, the attempt and the result of the task in the same transaction. Charter epochs are still not checked at delivery.
 
 ---
 

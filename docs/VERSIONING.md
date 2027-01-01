@@ -16,7 +16,7 @@ $$\mathbf{v\text{MAJOR}.\text{MINOR}.\text{PATCH}[-\text{PRERELEASE}]}$$
 ## 2. Release Cadence & Phases
 
 ```
-v0.14.0 (2026-10-03) ──► v0.15.0 (2026-10-05) ──► v0.16.0 (2026-10-07) ──► v0.17.0 (2026-10-16) ──► v0.18.0 (2026-10-21) ──► v0.19.0 (2026-10-22) ──► v0.20.0 (2026-10-24) ──► v0.21.0 (2026-10-27) ──► v0.22.0 (2026-11-01) ──► v0.23.0 to v0.27.1 (2026-11) ──► v0.28.0 (2026-12-23) ──► v0.29.0 (2026-12-24) ──► v0.29.1 (2027-01-01, Current) ──► v0.30.0 ──► v0.40.0 ──► v1.0.0 (Receipt-Gated GA)
+v0.14.0 (2026-10-03) ──► v0.15.0 (2026-10-05) ──► v0.16.0 (2026-10-07) ──► v0.17.0 (2026-10-16) ──► v0.18.0 (2026-10-21) ──► v0.19.0 (2026-10-22) ──► v0.20.0 (2026-10-24) ──► v0.21.0 (2026-10-27) ──► v0.22.0 (2026-11-01) ──► v0.23.0 to v0.27.1 (2026-11) ──► v0.28.0 (2026-12-23) ──► v0.29.0 (2026-12-24) ──► v0.29.1 (2027-01-01) ──► v0.29.2 (2027-01-02, Current) ──► v0.30.0 ──► v0.40.0 ──► v1.0.0 (Receipt-Gated GA)
 ```
 
 | Version Milestone | Target Scope | Stability Level |
@@ -36,6 +36,7 @@ v0.14.0 (2026-10-03) ──► v0.15.0 (2026-10-05) ──► v0.16.0 (2026-10-0
 | **`v0.28.0`** | Worker containment fixes for three security advisories, and supervisor rules as code: policy, quota, swarm verification and the outcome ledger (2026-12-23). | Delivered |
 | **`v0.29.0`** | Human key commands `s0 keygen` and `s0 approve`, and the fix for links left in a worktree (2026-12-24). | Delivered |
 | **`v0.29.1`** | Scope checks follow Windows directory junctions; worktree adds no longer race; the piped installer works again (2027-01-01). | Delivered |
+| **`v0.29.2`** | A stale owner can no longer write, a delivery lands as a whole or not at all, a blind reviewer always gets the code (2027-01-02). | Delivered |
 | **`v0.30.0`** | In-worktree Scoped MCP/Network Capability Proxy, `Tier A` canary self-improvement, 90-day Offer burn-in | Planned |
 | **`v0.40.0`** | Cryptographic Pre-Execution Gate & Multi-Agent Socratic Consensus: artifact-bound CVE/NVD & Socratic debate receipts before `WriteReceipt` minting and SLSA/SBOM release attestation. | Planned |
 | **`v1.0.0`** | Production GA Lock: gated on completing `v0.30.0` + `v0.40.0` and passing **$\ge 50$ receipt-backed real dispatches** across all 4 Offer Bundle domain profiles (`knowledge`, `security`, `infra`, `utility`) with **0 P0 escapes** and **$\ge 90\%$ First-Pass Yield** (evidence-gated, not calendar-gated). | Planned (Receipt-Gated GA) |

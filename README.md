@@ -216,6 +216,7 @@ Quantitative claims in [`docs/claims.yml`](docs/claims.yml) are bound via `tools
 | **`v0.28.0`** (2026-12-23) | Fixes for three containment advisories, supervisor policy, `quota`, `swarm verify`, `outcome` | **Released** |
 | **`v0.29.0`** (2026-12-24) | `s0 keygen` and `s0 approve`, fix for links left in a worker's worktree | **Released** |
 | **`v0.29.1`** (2027-01) | Scope checks follow Windows directory junctions; worktree adds no longer race; the piped installer works again | **Released** |
+| **`v0.29.2`** (2027-01) | A stale owner can no longer write, a delivery lands as a whole or not at all, a blind reviewer always gets the code | **Released** |
 | **`v0.30.0`** | In-worktree Scoped MCP/Network Capability Proxy, `Tier A` canary self-improvement, 90-day Offer burn-in | **Planned** |
 | **`v1.0.0`** | Full `TRUST-G1..G6` pass, $\ge 50$ receipt-backed real dispatches, $\ge 90\%$ First-Pass Yield | **Planned** |
 
