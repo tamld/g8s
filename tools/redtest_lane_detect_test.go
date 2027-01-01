@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/tamld/g8s/internal/testenv"
 )
 
 func findDetectScript(t *testing.T) string {
@@ -110,9 +112,7 @@ func TestRedtest_Guarantee4_SymlinkDocsToCodeDirectory(t *testing.T) {
 
 	// Create branch with symlink docs -> codelib
 	runGit(t, repo, "checkout", "-q", "-b", "branch-symlink")
-	if err := os.Symlink("codelib", filepath.Join(repo, "docs")); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Symlink(t, "codelib", filepath.Join(repo, "docs"))
 	runGit(t, repo, "add", "docs")
 	runGit(t, repo, "commit", "-q", "-m", "symlink docs to codelib")
 

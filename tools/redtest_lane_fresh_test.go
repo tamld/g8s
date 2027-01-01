@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tamld/g8s/internal/testenv"
 )
 
 // -----------------------------------------------------------------------------
@@ -501,9 +503,7 @@ func TestRedtest_Fresh_PlansMdSymlinkToEvilGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Symlink pointing outside the repo boundary
-	if err := os.Symlink("../../evil.go", filepath.Join(plansDir, "x.md")); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Symlink(t, "../../evil.go", filepath.Join(plansDir, "x.md"))
 	freshRunGit(t, repo, "add", "plans/x.md")
 	freshRunGit(t, repo, "commit", "-q", "-m", "add plans/x.md symlinked to ../../evil.go")
 
@@ -545,9 +545,7 @@ func TestRedtest_F1New_SymlinkDirDifferentTargetShape(t *testing.T) {
 	if err := os.MkdirAll(docsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink("../internal", filepath.Join(docsDir, "internal_link")); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Symlink(t, "../internal", filepath.Join(docsDir, "internal_link"))
 	freshRunGit(t, repo, "add", "docs/internal_link")
 	freshRunGit(t, repo, "commit", "-q", "-m", "symlink docs/internal_link -> ../internal")
 

@@ -46,9 +46,10 @@ Thank you for your interest in contributing to **g8s (The Gatekeepers)**!
    CGO_ENABLED=0 go test -v ./...
    CGO_ENABLED=1 go test -v -race ./...
 
-   # Run SAST (Gosec + Semgrep) and full pre-push verification harness
-   golangci-lint run ./...
-   bash tools/ci_semgrep_check.sh
+   # Before every push: all checks of CI that need no test run, about two minutes.
+   # It runs every check and lists all failures at the end.
+   ./tools/pre_push.sh --lint
+   # The same with the Go tests and the coverage
    ./tools/pre_push.sh --fast
    ```
 6. **Step 6: Submit Pull Request**:

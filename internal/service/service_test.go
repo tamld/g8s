@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tamld/g8s/internal/controlplane"
+	"github.com/tamld/g8s/internal/testenv"
 )
 
 // fakeRunner records every command and can fail selected subcommands
@@ -200,9 +201,7 @@ func TestSymlinkedBinaryResolvesToCanonicalPath(t *testing.T) {
 	if err := os.WriteFile(real, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatalf("write real binary: %v", err)
 	}
-	if err := os.Symlink(real, link); err != nil {
-		t.Fatalf("symlink: %v", err)
-	}
+	testenv.Symlink(t, real, link)
 	mgr, err := NewManager(Config{
 		Label: "com.test.g8s-worker", BinaryPath: link,
 		PlistPath: filepath.Join(root, "w.plist"),
@@ -351,9 +350,7 @@ func TestStdoutLogSymlinkRejectedAndVictimUntouched(t *testing.T) {
 	if err := os.Remove(env.manager.cfg.StdoutLogPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("cleanup seeded log: %v", err)
 	}
-	if err := os.Symlink(victim, env.manager.cfg.StdoutLogPath); err != nil {
-		t.Fatalf("plant symlink: %v", err)
-	}
+	testenv.Symlink(t, victim, env.manager.cfg.StdoutLogPath)
 	err := env.manager.Install()
 	if err == nil || !strings.Contains(err.Error(), "cannot prepare private service log") {
 		t.Fatalf("want private-log refusal, got %v", err)
@@ -373,9 +370,7 @@ func TestPlistSymlinkRejectedAndVictimUntouched(t *testing.T) {
 	if err := os.WriteFile(victim, []byte("keep-me"), 0o600); err != nil {
 		t.Fatalf("write victim: %v", err)
 	}
-	if err := os.Symlink(victim, env.manager.cfg.PlistPath); err != nil {
-		t.Fatalf("plant symlink: %v", err)
-	}
+	testenv.Symlink(t, victim, env.manager.cfg.PlistPath)
 	err := env.manager.Install()
 	if err == nil || !strings.Contains(err.Error(), "symlinked LaunchAgent plist") {
 		t.Fatalf("want plist-symlink refusal, got %v", err)

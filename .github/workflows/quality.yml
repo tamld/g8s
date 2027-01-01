@@ -190,6 +190,10 @@ jobs:
         shell: bash
         run: bash tools/brief_lint_test.sh
 
+      - name: Local gate covers CI
+        shell: bash
+        run: bash tools/local_gate_test.sh
+
       - name: Safe-merge harness self-test
         if: env.CI_LANE != 'docs'
         shell: bash
