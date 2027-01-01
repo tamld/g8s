@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/tamld/g8s/internal/links"
 )
 
 // Status indicates the enforcement mode of a verifier class.
@@ -237,12 +239,12 @@ func verifyArtifactSupportingEvidence(artifactPath string, workerEvidence string
 
 	fullPath := filepath.Join(root, filepath.FromSlash(cleanSlash))
 
-	realRoot, err := filepath.EvalSymlinks(root)
+	realRoot, err := links.Eval(root)
 	if err != nil {
 		return "", fmt.Errorf("cannot resolve symlinks for trusted root %q: %w", root, err)
 	}
 
-	realTarget, err := filepath.EvalSymlinks(fullPath)
+	realTarget, err := links.Eval(fullPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", fmt.Errorf("artifact %q does not exist on disk", cleanSlash)

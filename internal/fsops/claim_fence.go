@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/tamld/g8s/internal/links"
 	"github.com/tamld/g8s/internal/pathutil"
 	"github.com/tamld/g8s/internal/receipt"
 )
@@ -43,13 +44,13 @@ func verifyDelegatedClaim(filePath, scopeRoot string) error {
 	if err != nil {
 		return err
 	}
-	if resolved, resolveErr := filepath.EvalSymlinks(root); resolveErr == nil {
+	if resolved, resolveErr := links.Eval(root); resolveErr == nil {
 		root = resolved
 	}
 	target := filePath
 	if !filepath.IsAbs(target) {
 		target = filepath.Join(root, target)
-	} else if resolved, resolveErr := filepath.EvalSymlinks(target); resolveErr == nil {
+	} else if resolved, resolveErr := links.Eval(target); resolveErr == nil {
 		target = resolved
 	}
 	rel, err := filepath.Rel(root, target)

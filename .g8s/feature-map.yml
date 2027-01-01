@@ -349,12 +349,14 @@ features:
       - "DELTA-23"
     code_paths:
       - "internal/fsops/**"
+      - "internal/links/**"
       - "internal/pathutil/**"
       - "internal/search/**"
       - "cmd/g8s/search.go"
     collision_domain: "agent-io"
     owned_paths:
       - "internal/fsops/**"
+      - "internal/links/**"
       - "internal/pathutil/**"
       - "internal/search/**"
       - "cmd/g8s/search*.go"
@@ -378,6 +380,7 @@ features:
         - "read"
       go_packages:
         - "internal/fsops"
+        - "internal/links"
         - "internal/pathutil"
         - "internal/search"
     invariants:

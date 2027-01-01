@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **On Windows, a directory junction no longer leads out of the scope.** Read, edit and search followed a junction inside the scope to a folder outside. Linux and macOS were not affected.
 - **Starting several workers at once no longer fails now and then with "a branch already exists".** When two `git worktree add` calls met, g8s could not remove its own half-made branch before the retry.
 - **The documented install command works again.** `curl ... | bash` stopped with an error because the script expected to run from a file.
 - **The installers no longer depend on the GitHub API to find the latest version.** It allows few anonymous calls per IP address and could answer 403 on a shared network. It is now only the second choice.

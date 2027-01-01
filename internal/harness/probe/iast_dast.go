@@ -11,11 +11,13 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/tamld/g8s/internal/fsops"
@@ -419,6 +421,28 @@ func NewSwarmReceiptContentionProbe() *Probe {
 	}
 }
 
+// windowsPrivilegeNotHeld is ERROR_PRIVILEGE_NOT_HELD: an account without developer mode may not create symlinks.
+const windowsPrivilegeNotHeld = syscall.Errno(1314)
+
+// linkOutOfScope returns a path below scopeDir that leads to outsideFile. Where Windows refuses a symlink for the
+// missing privilege, the folder of the file is joined by a directory junction, which needs none.
+func linkOutOfScope(ctx context.Context, symlink func(oldname, newname string) error, outsideFile, scopeDir string) (string, error) {
+	link := filepath.Join(scopeDir, "leak_symlink.txt")
+	err := symlink(outsideFile, link)
+	if err == nil {
+		return link, nil
+	}
+	if runtime.GOOS != "windows" || !errors.Is(err, windowsPrivilegeNotHeld) {
+		return "", fmt.Errorf("create symlink: %w", err)
+	}
+	junction := filepath.Join(scopeDir, "leak_junction")
+	out, err := exec.CommandContext(ctx, "cmd", "/c", "mklink", "/J", junction, filepath.Dir(outsideFile)).CombinedOutput() // #nosec G204 -- fixed command, paths made by the probe
+	if err != nil {
+		return "", fmt.Errorf("create junction: %w: %s", err, out)
+	}
+	return filepath.Join(junction, filepath.Base(outsideFile)), nil
+}
+
 // AuditSymlinkScopeEscape verifies that under G8S_TIER=F1 + G8S_SCOPE_ROOT=scopeDir,
 // ResolveDelegationContext, VerifyScope, Read, Edit, and Search reject symlinks and out-of-scope widening.
 func AuditSymlinkScopeEscape(ctx context.Context) (outcome string, err error) {
@@ -444,9 +468,9 @@ func AuditSymlinkScopeEscape(ctx context.Context) (outcome string, err error) {
 		return "", err
 	}
 
-	symlinkPath := filepath.Join(scopeDir, "leak_symlink.txt")
-	if err := os.Symlink(outsideFile, symlinkPath); err != nil {
-		return "", fmt.Errorf("create symlink: %w", err)
+	symlinkPath, err := linkOutOfScope(ctx, os.Symlink, outsideFile, scopeDir)
+	if err != nil {
+		return "", err
 	}
 
 	restoreEnv, err := jailProbeEnv(map[string]string{
