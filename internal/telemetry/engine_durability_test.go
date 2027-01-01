@@ -196,6 +196,29 @@ func TestTelemetryRetentionDeletesExpiredRows(t *testing.T) {
 	now := time.Now()
 	ancient := now.Add(-2 * time.Hour).UnixNano()
 
+	// Fresh rows: ingested event plus one fresh row per side table.
+	require.NoError(t, engine.IngestEvent(context.Background(), TraceEvent{
+		ID:        "ret-fresh-evt",
+		TaskID:    "ret-fresh-task",
+		EventType: TraceEventTaskCompleted,
+		Timestamp: now,
+		Payload:   map[string]any{"fresh": true},
+	}))
+	// IngestEvent only queues. The event must be stored before the expired
+	// rows arrive, or the sweep that removes them proves nothing about it.
+	waitFor(t, 30*time.Second, "the fresh event was never stored", func() bool {
+		return mustCount(t, engine, `SELECT COUNT(*) FROM telemetry_events WHERE id = 'ret-fresh-evt'`) == 1
+	})
+	mustExec(t, engine, `INSERT INTO negative_patterns (id, pattern_type, title, description, root_cause,
+		remediation, occurrence_count, first_seen, last_seen, affected_packages, example_contexts,
+		confidence_score, status)
+		VALUES ('neg-fresh', 'crash', 't', 'd', 'rc', 'rem', 1, ?, ?, '[]', '[]', 0.5, 'DRAFT')`,
+		now.UnixNano(), now.UnixNano())
+	mustExec(t, engine, `INSERT INTO hitl_feedback (id, rule_id, verdict, actor, created_at)
+		VALUES ('hitl-fresh', 'rule-a', 'TP', 'operator', ?)`, now.UnixNano())
+	mustExec(t, engine, `INSERT INTO k_yield_samples (id, task_id, package_name, active_k, first_pass_ok, created_at)
+		VALUES ('ky-fresh', 'task-2', 'pkg', 2, 1, ?)`, now.UnixNano())
+
 	// Ancients: one row per timestamped table, all well past retention.
 	mustExec(t, engine, `INSERT INTO telemetry_events (id, task_id, event_type, timestamp, payload)
 		VALUES ('ret-old', 'ret-old-task', 'task_failed', ?, '{}')`, ancient)
@@ -208,25 +231,7 @@ func TestTelemetryRetentionDeletesExpiredRows(t *testing.T) {
 	mustExec(t, engine, `INSERT INTO k_yield_samples (id, task_id, package_name, active_k, first_pass_ok, created_at)
 		VALUES ('ky-old', 'task-1', 'pkg', 2, 1, ?)`, ancient)
 
-	// Fresh rows: ingested event plus one fresh row per side table.
-	require.NoError(t, engine.IngestEvent(context.Background(), TraceEvent{
-		ID:        "ret-fresh-evt",
-		TaskID:    "ret-fresh-task",
-		EventType: TraceEventTaskCompleted,
-		Timestamp: now,
-		Payload:   map[string]any{"fresh": true},
-	}))
-	mustExec(t, engine, `INSERT INTO negative_patterns (id, pattern_type, title, description, root_cause,
-		remediation, occurrence_count, first_seen, last_seen, affected_packages, example_contexts,
-		confidence_score, status)
-		VALUES ('neg-fresh', 'crash', 't', 'd', 'rc', 'rem', 1, ?, ?, '[]', '[]', 0.5, 'DRAFT')`,
-		now.UnixNano(), now.UnixNano())
-	mustExec(t, engine, `INSERT INTO hitl_feedback (id, rule_id, verdict, actor, created_at)
-		VALUES ('hitl-fresh', 'rule-a', 'TP', 'operator', ?)`, now.UnixNano())
-	mustExec(t, engine, `INSERT INTO k_yield_samples (id, task_id, package_name, active_k, first_pass_ok, created_at)
-		VALUES ('ky-fresh', 'task-2', 'pkg', 2, 1, ?)`, now.UnixNano())
-
-	// The very first tick must sweep the ancients away.
+	// The next tick must sweep the ancients away.
 	waitFor(t, 30*time.Second, "expired rows were never deleted by the retention sweep", func() bool {
 		return mustCount(t, engine, `SELECT COUNT(*) FROM telemetry_events WHERE id = 'ret-old'`) == 0 &&
 			mustCount(t, engine, `SELECT COUNT(*) FROM negative_patterns WHERE id = 'neg-old'`) == 0 &&
