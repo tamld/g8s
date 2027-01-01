@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.1] - 2027-01-01
+
 ### Fixed
 
 - **On Windows, a directory junction no longer leads out of the scope.** Read, edit and search followed a junction inside the scope to a folder outside. Linux and macOS were not affected.
