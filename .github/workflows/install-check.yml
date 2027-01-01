@@ -1,0 +1,53 @@
+name: Install as documented
+
+# Runs the install commands exactly as the README prints them, on clean machines. The piped
+# installer was broken for six weeks because the tests only sourced the script.
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/install-check.yml
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, command: '^curl .*install\.sh \| bash$' }
+          - { os: macos-latest, command: '^curl .*install\.sh \| bash$' }
+          - { os: macos-latest, command: '^brew install ' }
+          - { os: windows-latest, command: '^irm .*install\.ps1 \| iex$' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      PATTERN: ${{ matrix.command }}
+    steps:
+      - name: Run the command from the README
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/tamld/g8s/main/README.md -o README.md
+          grep -m1 -E "$PATTERN" README.md > install-command.sh || { echo "::error::README has no line for $PATTERN"; exit 1; }
+          cat install-command.sh
+          bash -eo pipefail install-command.sh
+          export PATH="$HOME/.local/bin:$PATH"
+          g8s version
+      - name: Run the command from the README (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $readme = (Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/tamld/g8s/main/README.md).Content
+          $line = $readme -split "`r?`n" | Where-Object { $_ -match $env:PATTERN } | Select-Object -First 1
+          if (-not $line) { throw "README has no line for $env:PATTERN" }
+          Write-Host $line
+          Invoke-Expression $line
+          & "$env:LOCALAPPDATA\Programs\g8s\bin\g8s.exe" version
+          if ($LASTEXITCODE -ne 0) { throw 'g8s does not start' }
