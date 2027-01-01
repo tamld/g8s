@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -8,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/tamld/g8s/internal/orchestrator"
 )
 
 // BlindWorktree represents an isolated workspace created for a blind worker.
@@ -45,18 +48,14 @@ func CreateBlindWorktree(repo, baseDir, prefix, id string) (*BlindWorktree, erro
 
 	if repo != "" && isGitDir(repo) {
 		branch := fmt.Sprintf("%s/%s", prefix, id)
-		cmd := exec.Command("git", "worktree", "add", "-b", branch, "--", wtPath, "HEAD")
-		cmd.Dir = repo
-		if out, err := cmd.CombinedOutput(); err != nil {
-			// If worktree add fails (e.g. detached HEAD or existing dir), fallback to directory creation
-			if err := os.MkdirAll(wtPath, 0o755); err != nil {
-				return nil, fmt.Errorf("conv: worktree add failed (%s): %w", strings.TrimSpace(string(out)), err)
-			}
-		} else {
-			bw.IsGit = true
-			bw.Branch = branch
-			bw.RepoRoot = repo
+		// Never fall back to an empty directory: a reviewer without the code
+		// still writes a review.
+		if err := orchestrator.AddWorktree(context.Background(), repo, wtPath, branch, "HEAD"); err != nil {
+			return nil, fmt.Errorf("conv: create worktree for %s from %s: %w", id, repo, err)
 		}
+		bw.IsGit = true
+		bw.Branch = branch
+		bw.RepoRoot = repo
 	} else {
 		if err := os.MkdirAll(wtPath, 0o755); err != nil {
 			return nil, fmt.Errorf("conv: mkdir blind worktree: %w", err)
