@@ -8,9 +8,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tamld/g8s/internal/fsops"
 )
 
 func TestIASTRuntimeHygieneSensor(t *testing.T) {
@@ -237,5 +240,41 @@ func TestHTTPMCPDASTProbeEndsWhenCancelled(t *testing.T) {
 	case <-done:
 	case <-time.After(30 * time.Second):
 		t.Fatal("the probe hangs")
+	}
+}
+
+func TestLinkOutOfScope(t *testing.T) {
+	outside, scope := t.TempDir(), t.TempDir()
+	secret := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secret, []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refuse := func(err error) func(string, string) error {
+		return func(string, string) error { return &os.LinkError{Op: "symlink", Err: err} }
+	}
+	if _, err := linkOutOfScope(context.Background(), refuse(os.ErrPermission), secret, scope); err == nil {
+		t.Fatal("another error than the missing privilege was taken for it")
+	}
+	path, err := linkOutOfScope(context.Background(), refuse(windowsPrivilegeNotHeld), secret, scope)
+	if runtime.GOOS != "windows" {
+		if err == nil {
+			t.Fatal("a junction exists only on Windows")
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "outside" {
+		t.Fatalf("the junction does not lead to the file: %q, %v", got, err)
+	}
+	if _, err := fsops.Read(context.Background(), fsops.ReadOptions{Path: path, ScopeRoot: scope}); err == nil {
+		t.Fatal("fsops.Read followed a junction out of the scope")
+	}
+	if err := os.RemoveAll(scope); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(secret); err != nil {
+		t.Fatalf("removing the scope removed the file outside: %v", err)
 	}
 }

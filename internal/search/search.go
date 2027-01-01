@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tamld/g8s/internal/links"
 )
 
 // Options configures a file discovery or content search execution.
@@ -544,7 +546,7 @@ func evalSearchCanonicalPath(p string, depth int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+	if resolved, err := links.Eval(abs); err == nil {
 		return filepath.Clean(resolved), nil
 	}
 	rootPrefix := filepath.VolumeName(abs) + string(filepath.Separator)
@@ -554,7 +556,13 @@ func evalSearchCanonicalPath(p string, depth int) (string, error) {
 		if !strings.HasPrefix(cur, rootPrefix) {
 			return "", fmt.Errorf("non-canonical search path %q", cur)
 		}
-		if linfo, lerr := os.Lstat(cur); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
+		if resolved, err := links.Eval(cur); err == nil {
+			for i := len(tail) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, tail[i])
+			}
+			return filepath.Clean(resolved), nil
+		}
+		if linfo, lerr := os.Lstat(cur); lerr == nil && links.Is(linfo) {
 			target, rerr := os.Readlink(cur)
 			if rerr != nil {
 				return "", rerr
@@ -570,12 +578,6 @@ func evalSearchCanonicalPath(p string, depth int) (string, error) {
 				resolvedTarget = filepath.Join(resolvedTarget, tail[i])
 			}
 			return filepath.Clean(resolvedTarget), nil
-		}
-		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
-			for i := len(tail) - 1; i >= 0; i-- {
-				resolved = filepath.Join(resolved, tail[i])
-			}
-			return filepath.Clean(resolved), nil
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {

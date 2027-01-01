@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/tamld/g8s/internal/links"
 )
 
 var (
@@ -189,13 +191,13 @@ var deniedPathFragments = []string{
 }
 
 func resolveExistingSymlinks(path string) string {
-	resolved, err := filepath.EvalSymlinks(path)
+	resolved, err := links.Eval(path)
 	if err == nil {
 		return resolved
 	}
 	dir := filepath.Dir(path)
 	base := filepath.Base(path)
-	resolvedDir, err := filepath.EvalSymlinks(dir)
+	resolvedDir, err := links.Eval(dir)
 	if err == nil {
 		return filepath.Join(resolvedDir, base)
 	}

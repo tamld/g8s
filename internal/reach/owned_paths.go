@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/tamld/g8s/internal/links"
 	"github.com/tamld/g8s/internal/pathutil"
 )
 
@@ -134,7 +135,7 @@ func (o *OwnedPaths) RemoveRegistered(path string) error {
 	if err != nil {
 		return fmt.Errorf("reach: lstat %s: %w", abs, err)
 	}
-	if fi.Mode()&os.ModeSymlink != 0 {
+	if links.Is(fi) {
 		return ErrSymlinkRefused
 	}
 	if err := os.Remove(abs); err != nil && !errors.Is(err, os.ErrNotExist) {

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/tamld/g8s/internal/links"
 )
 
 // DestructiveExecutionPatterns reject prompts that direct destructive
@@ -359,13 +361,13 @@ func buildDelegatedWriteBlock(allowedPaths []string, receipt *ReceiptRef) string
 // resolveExistingSymlinks evaluates symlinks on a path, walking ancestor
 // directories if the target leaf path does not yet exist on disk.
 func resolveExistingSymlinks(path string) string {
-	if realPath, err := filepath.EvalSymlinks(path); err == nil {
+	if realPath, err := links.Eval(path); err == nil {
 		return realPath
 	}
 	parent := path
 	var parts []string
 	for parent != "" && parent != "/" && parent != "." {
-		if realParent, err := filepath.EvalSymlinks(parent); err == nil {
+		if realParent, err := links.Eval(parent); err == nil {
 			return filepath.Join(append([]string{realParent}, parts...)...)
 		}
 		parts = append([]string{filepath.Base(parent)}, parts...)

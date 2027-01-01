@@ -25,6 +25,7 @@ import (
 	"github.com/tamld/g8s/internal/dispatch"
 	"github.com/tamld/g8s/internal/featuremap"
 	"github.com/tamld/g8s/internal/harness"
+	"github.com/tamld/g8s/internal/links"
 	"github.com/tamld/g8s/internal/search"
 	"github.com/tamld/g8s/internal/vault"
 )
@@ -142,7 +143,7 @@ func evalCanonicalPathDepth(p string, depth int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+	if resolved, err := links.Eval(abs); err == nil {
 		return filepath.Clean(resolved), nil
 	}
 
@@ -153,7 +154,13 @@ func evalCanonicalPathDepth(p string, depth int) (string, error) {
 		if !strings.HasPrefix(cur, rootPrefix) {
 			return "", fmt.Errorf("non-canonical path %q", cur)
 		}
-		if linfo, lerr := os.Lstat(cur); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
+		if resolved, err := links.Eval(cur); err == nil {
+			for i := len(tail) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, tail[i])
+			}
+			return filepath.Clean(resolved), nil
+		}
+		if linfo, lerr := os.Lstat(cur); lerr == nil && links.Is(linfo) {
 			target, rerr := os.Readlink(cur)
 			if rerr != nil {
 				return "", rerr
@@ -169,13 +176,6 @@ func evalCanonicalPathDepth(p string, depth int) (string, error) {
 				resolvedTarget = filepath.Join(resolvedTarget, tail[i])
 			}
 			return filepath.Clean(resolvedTarget), nil
-		}
-
-		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
-			for i := len(tail) - 1; i >= 0; i-- {
-				resolved = filepath.Join(resolved, tail[i])
-			}
-			return filepath.Clean(resolved), nil
 		}
 
 		parent := filepath.Dir(cur)

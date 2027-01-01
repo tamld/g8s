@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/tamld/g8s/internal/links"
 )
 
 // ContainmentMode describes the strength of process isolation achieved at launch.
@@ -88,7 +90,7 @@ func CanonicalPath(p string) string {
 	var tail []string
 	cur := cleaned
 	for {
-		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+		if resolved, err := links.Eval(cur); err == nil {
 			parts := append([]string{resolved}, tail...)
 			return filepath.Clean(filepath.Join(parts...))
 		}
