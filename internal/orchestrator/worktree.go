@@ -479,6 +479,12 @@ func isGitRepo(dir string) bool {
 	return strings.TrimSpace(string(out)) != ""
 }
 
+// AddWorktree creates a worktree on a new branch. It repeats the call when two
+// adds in one repository meet, and leaves nothing behind when it fails.
+func AddWorktree(ctx context.Context, repo, path, branch, base string) error {
+	return gitAddWorktree(ctx, repo, path, branch, base)
+}
+
 func gitAddWorktree(ctx context.Context, repo, path, branch, base string) error {
 	ctx, cancel := context.WithTimeout(ctx, gitCommandTimeout)
 	defer cancel()
