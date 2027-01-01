@@ -21,8 +21,33 @@ import (
 	"github.com/tamld/g8s/internal/verifier"
 )
 
+// Verify takes a checkout lock. Give even the default-root tests their own
+// writable checkout, without touching the developer's Git metadata.
+func verifyTestRoot(t *testing.T) string {
+	t.Helper()
+	root := findRepoRoot(t)
+	dir := initGitRepo(t)
+	if err := os.Mkdir(filepath.Join(dir, ".g8s"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "cmd", "g8s"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"go.mod", "cmd/g8s/feature.go", ".g8s/verifier-classes.yml", ".g8s/feature-map.yml"} {
+		b, err := os.ReadFile(filepath.Join(root, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, path), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
 func setupTestDB(t *testing.T) (string, *controlplane.Store) {
 	t.Helper()
+	t.Chdir(verifyTestRoot(t))
 	t.Setenv("AGY_MCP_ALLOW_WORKSPACE_WRITE", "1")
 	tempDir := t.TempDir()
 	dbPath := filepath.Join(tempDir, "test.db")
@@ -708,7 +733,7 @@ func TestVerifyCLI_BriefFlag(t *testing.T) {
 
 // TestVerifyCLI_StandaloneFeatureBlindPacket verifies that g8s verify runs standalone with --feature and --blind-packet.
 func TestVerifyCLI_StandaloneFeatureBlindPacket(t *testing.T) {
-	repoRoot := findRepoRoot(t)
+	repoRoot := verifyTestRoot(t)
 
 	mockRunner := verifier.WithCommandRunner(func(ctx context.Context, name string, args ...string) ([]byte, []byte, int, error) {
 		return []byte("ok"), nil, 0, nil
@@ -770,7 +795,7 @@ func TestVerifyCLI_StandaloneFeatureBlindPacket(t *testing.T) {
 
 // TestVerifyCLI_StandaloneFeatureHoldoutAndCanary verifies holdout script execution and canary mutant check.
 func TestVerifyCLI_StandaloneFeatureHoldoutAndCanary(t *testing.T) {
-	repoRoot := findRepoRoot(t)
+	repoRoot := verifyTestRoot(t)
 	tempHoldoutDir := t.TempDir()
 
 	scriptPath := filepath.Join(tempHoldoutDir, "holdout_verify.sh")

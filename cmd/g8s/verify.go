@@ -32,6 +32,7 @@ func runVerify(args []string) {
 // runVerifyWithIO executes the verify command and writes output to stdout/stderr.
 func runVerifyWithIO(args []string, stdout, stderr io.Writer, dbPathOverride string, verifierOpts ...verifier.Option) int {
 	var claimFenceCheck func() error
+	var claim *receipt.ClaimBinding
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	actor, traceID, jsonl, jsonMode := cli.AddCommonFlagsWithDefaults(fs, true)
@@ -162,32 +163,18 @@ func runVerifyWithIO(args []string, stdout, stderr io.Writer, dbPathOverride str
 		target.ReceiptID = reqPayload.ReceiptID
 		target.AllowedPaths = reqPayload.AllowedPaths
 
-		// If receipt_id is present and allowed_paths not embedded in request, resolve from
-		// the sibling receipts.db — the canonical receipt ledger (the receipt CLI and the
-		// controlplane both write receipts.db next to g8s.db; round-1 of issue #516 caught
-		// verify reading g8s.db, where the table does not exist, and landing unregistered).
 		if target.ReceiptID != "" {
-			rcDbPath := filepath.Join(filepath.Dir(dbPath), "receipts.db")
-			db, err := sql.Open("sqlite", pathutil.SQLiteURI(rcDbPath, "mode=ro"))
-			if err == nil {
-				defer db.Close()
-				var pathsJSON string
-				if err := db.QueryRowContext(ctx, "SELECT allowed_paths_json FROM write_receipts WHERE receipt_id = ?", target.ReceiptID).Scan(&pathsJSON); err == nil {
-					var paths []string
-					if err := json.Unmarshal([]byte(pathsJSON), &paths); err == nil {
-						target.AllowedPaths = paths
-					}
+			rcPath := filepath.Join(filepath.Dir(dbPath), "receipts.db")
+			paths, binding, err := verifyProjection(ctx, rcPath, target.ReceiptID)
+			if err != nil || (reqPayload.ClaimBinding != nil && !reqPayload.ClaimBinding.SameScope(binding)) {
+				if err == nil {
+					err = errors.New("claim differs from request")
 				}
-				var bindingJSON sql.NullString
-				if err := db.QueryRowContext(ctx, "SELECT claim_binding_json FROM write_receipts WHERE receipt_id = ?", target.ReceiptID).Scan(&bindingJSON); err == nil && bindingJSON.Valid {
-					var binding receipt.ClaimBinding
-					if err := json.Unmarshal([]byte(bindingJSON.String), &binding); err != nil {
-						exitRuntimeWithWriter(stderr, "verify", "claim-fence", *traceID, "E_CLAIM_FENCE_STALE", receipt.ErrClaimFenceStale, "Corrupt claim projection", *jsonl)
-						return 1
-					}
-					reqPayload.ClaimBinding = &binding
-				}
+				exitRuntimeWithWriter(stderr, "verify", "claim-fence", *traceID, cli.CodeDenied, fmt.Errorf("%w: verify refused receipt %s: %v", receipt.ErrClaimFenceStale, target.ReceiptID, err), "Inspect with g8s receipt show "+target.ReceiptID, *jsonl)
+				return 1
 			}
+			target.AllowedPaths = paths
+			reqPayload.ClaimBinding = binding
 		}
 
 		targetRepoDir = strings.TrimSpace(reqPayload.ScopeRoot)
@@ -228,6 +215,10 @@ func runVerifyWithIO(args []string, stdout, stderr io.Writer, dbPathOverride str
 			if err != nil {
 				return err
 			}
+			if !reqPayload.ClaimBinding.SameScope(binding) {
+				return receipt.ErrClaimFenceStale
+			}
+			claim = binding
 			_, err = worker.VerifyWorktreeDiffScope(target.WorktreeDir, reqPayload.Permission, target.AllowedPaths, binding)
 			return err
 		}
@@ -268,9 +259,17 @@ func runVerifyWithIO(args []string, stdout, stderr io.Writer, dbPathOverride str
 		}
 	}
 
+	readLock, err := lockReader(targetRepoDir, verifyWait)
+	if err != nil {
+		exitRuntimeWithWriter(stderr, "verify", "workspace", *traceID, cli.CodeConflict, fmt.Errorf("verify %s refused: %w", taskID, err), "After delivery run g8s verify --task "+taskID, *jsonl)
+		return 1
+	}
+	if readLock != nil {
+		defer giveBack(readLock)
+	}
 	if claimFenceCheck != nil {
 		if err := claimFenceCheck(); err != nil {
-			exitRuntimeWithWriter(stderr, "verify", "claim-fence", *traceID, cli.CodeDenied, err, "Claim fence rejected harvest", *jsonl)
+			exitRuntimeWithWriter(stderr, "verify", "claim-fence", *traceID, cli.CodeDenied, err, "Inspect with g8s receipt show "+target.ReceiptID, *jsonl)
 			return 1
 		}
 	}
@@ -386,6 +385,7 @@ func runVerifyWithIO(args []string, stdout, stderr io.Writer, dbPathOverride str
 	}
 	finalOpts = append(finalOpts, verifierOpts...)
 	v := verifier.NewVerifier(finalOpts...)
+	deliveryPoint("checks")
 	verdict, err := v.Verify(target, caller)
 	if err != nil {
 		// Self-grade refusal or typed error
@@ -400,8 +400,12 @@ func runVerifyWithIO(args []string, stdout, stderr io.Writer, dbPathOverride str
 			hardFail := verdict.Status == verifier.StatusHard && verdict.Outcome == verifier.OutcomeFail
 			verifyAccepted := passedVerify && !hardFail
 			if verifyAccepted {
-				if err := cpStore.AcceptResult(context.Background(), verifiedTask.TaskID, "g8s-verify"); err != nil {
-					exitRuntimeWithWriter(stderr, "verify", "", *traceID, cli.CodeRuntime, err, "", *jsonl)
+				deliveryPoint("verdict")
+				err := underClaim(claim, func(until int64) error {
+					return cpStore.AcceptVerifiedResult(context.Background(), verifiedTask.TaskID, "g8s-verify", verifiedTask.Attempts, until)
+				})
+				if err != nil {
+					exitRuntimeWithWriter(stderr, "verify", "accept", *traceID, cli.CodeRuntime, fmt.Errorf("refused acceptance for %s: %w", taskID, err), "Check ownership with g8s get "+taskID, *jsonl)
 					return 1
 				}
 			} else {
@@ -502,4 +506,40 @@ func verifyHardFailureSummary(v verifier.Verdict) string {
 		return "hard verification failed"
 	}
 	return strings.Join(parts, "; ")
+}
+
+// Read both projections in one row. Only a genuinely pre-claim schema
+// may omit the binding column. A missing row never grants authority.
+func verifyProjection(ctx context.Context, path, id string) ([]string, *receipt.ClaimBinding, error) {
+	db, err := sql.Open("sqlite", pathutil.SQLiteURI(path, "mode=ro"))
+	if err != nil {
+		return nil, nil, err
+	}
+	defer db.Close()
+	var hasBinding bool
+	if err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('write_receipts') WHERE name='claim_binding_json')").Scan(&hasBinding); err != nil {
+		return nil, nil, err
+	}
+	field := "NULL"
+	if hasBinding {
+		field = "claim_binding_json"
+	}
+	deliveryPoint("projection")
+	var raw string
+	var data sql.NullString
+	if err = db.QueryRowContext(ctx, "SELECT allowed_paths_json,"+field+" FROM write_receipts WHERE receipt_id=?", id).Scan(&raw, &data); err != nil {
+		return nil, nil, err
+	}
+	var paths []string
+	if err = json.Unmarshal([]byte(raw), &paths); err != nil || len(paths) == 0 {
+		return nil, nil, errors.New("invalid receipt scope")
+	}
+	if !data.Valid {
+		return paths, nil, nil
+	}
+	var b receipt.ClaimBinding
+	if err = json.Unmarshal([]byte(data.String), &b); err != nil {
+		return nil, nil, err
+	}
+	return paths, &b, nil
 }

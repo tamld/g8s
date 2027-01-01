@@ -1,10 +1,8 @@
 package main
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,9 +54,8 @@ func TestDeliverRejectsUnverifiedAndRejectedTaskWithoutOverride(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(wtDir, targetRel), []byte("gated content"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rcID := issueTestReceipt(t, rcDbPath, []string{targetRel})
-
 	newTask := func() string {
+		rcID := issueTestReceipt(t, rcDbPath, []string{targetRel})
 		return setupDeliverTask(t, dbPath, rcID, wtDir)
 	}
 
@@ -142,12 +139,7 @@ func TestDeliverWorkspaceLockContention(t *testing.T) {
 	taskID := setupDeliverTask(t, dbPath, rcID, wtDir)
 	setDeliverTaskState(t, dbPath, taskID, controlplane.StateSupervisorAccepted)
 
-	repoKey := filepath.Clean(repoDir)
-	if eval, evalErr := filepath.EvalSymlinks(repoKey); evalErr == nil {
-		repoKey = eval
-	}
-	sum := sha256.Sum256([]byte(repoKey))
-	lockPath := filepath.Join(filepath.Dir(dbPath), fmt.Sprintf("deliver-%x.lock", sum[:8]))
+	lockPath := filepath.Join(repoDir, ".git", "g8s-deliver.lock")
 	hold, err := lockfile.TryLock(lockPath)
 	if err != nil {
 		t.Fatalf("TryLock: %v", err)

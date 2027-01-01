@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A worker that lost its lease can no longer write over the next attempt.** Heartbeats, verdicts, exported results and the start of a provider name the lease or the attempt, and the database refuses an old one.
 - **Two g8s processes that write at the same moment no longer lose work.** This concerns the signal log when it is rotated, supervisor tasks, metrics, the renewal of receipts, and commits of two supervisors in one worktree.
 - **Files that other processes read are replaced as a whole**: results, markers of failed worktrees, `child.pid`. The cleanup checks who a process is before it ends it.
+- **A delivery lands as a whole or not at all.** `g8s deliver` writes a plan first. After a crash the next call restores the files, or keeps the delivery when it was already recorded; a later edit by somebody else is never overwritten.
+- **`g8s deliver` and `g8s verify` no longer trust what was true a moment ago.** The receipt, the claim, HEAD, the attempt and the files are checked at the moment of the write. `verify` waits up to two minutes for another command in the same checkout.
+- **`g8s deliver --prune-worktree` removes only the worktree recorded for the task**, and keeps it when it holds files that were not delivered.
+- `g8s deliver` needs the Git directory and the checkout on one drive with hard links. Otherwise it says so before the receipt is used.
 - A provider that ends with an error shows the last lines of its error output, with secrets removed.
 - A task that is cancelled while its provider starts ends like any cancelled running task.
 - **The site is no longer rolled back by a false alarm.** The check after a deploy could call a healthy page broken when the line was slow.
