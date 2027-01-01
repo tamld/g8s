@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -14,7 +13,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/tamld/g8s/internal/cli"
 	"github.com/tamld/g8s/internal/controlplane"
@@ -54,6 +52,9 @@ type deliverRenameOp struct {
 type deliverCopyOp struct {
 	newPath string
 }
+
+// Only test binaries install a pause callback.
+var deliveryPoint = func(string) {}
 
 func runDeliver(args []string) {
 	fs := flag.NewFlagSet("deliver", flag.ExitOnError)
@@ -185,20 +186,18 @@ func runDeliver(args []string) {
 		exitRuntime("deliver", "", *traceID, cli.CodeIO, fmt.Errorf("resolve absolute workspace path: %w", err), "", *jsonl)
 	}
 
-	lockKey := filepath.Clean(cwd)
-	if eval, evalErr := filepath.EvalSymlinks(lockKey); evalErr == nil {
-		lockKey = eval
+	lockPath, journal, err := checkoutPaths(cwd)
+	if err != nil {
+		exitRuntime("deliver", "", *traceID, cli.CodeConflict, err, "Check the target with git status", *jsonl)
 	}
-	sum := sha256.Sum256([]byte(lockKey))
-	lockPath := filepath.Join(filepath.Dir(dbPath), fmt.Sprintf("deliver-%x.lock", sum[:8]))
 	wsLock, err := lockfile.TryLock(lockPath)
 	if err != nil {
 		if errors.Is(err, lockfile.ErrContended) {
 			exitRuntime("deliver", "", *traceID, cli.CodeConflict,
 				fmt.Errorf("deliver workspace lock held: %s", lockPath),
-				"Another deliver is in progress for this workspace; retry when it completes", *jsonl)
+				"Retry after the other command with g8s deliver "+taskID, *jsonl)
 		}
-		exitRuntime("deliver", "", *traceID, cli.CodeIO, fmt.Errorf("acquire deliver workspace lock %s: %w", lockPath, err), "", *jsonl)
+		exitRuntime("deliver", "", *traceID, cli.CodeIO, fmt.Errorf("acquire deliver workspace lock %s: %w", lockPath, err), "Inspect with git status", *jsonl)
 	}
 	defer func() {
 		if relErr := wsLock.Release(); relErr != nil {
@@ -206,6 +205,18 @@ func runDeliver(args []string) {
 		}
 	}()
 
+	if err := recoverDelivery(store, journal, dbPath, cwd, *dryRun); err != nil {
+		exitRuntime("deliver", "recovery", *traceID, cli.CodeConflict, fmt.Errorf("delivery %s refused: %w", taskID, err), "Inspect "+journal+" and retry g8s deliver "+taskID, *jsonl)
+	}
+	if !*dryRun {
+		done, err := store.DeliveryCommitted(context.Background(), taskID, "")
+		if err != nil {
+			exitRuntime("deliver", "", *traceID, cli.CodeRuntime, err, "Inspect with g8s get "+taskID, *jsonl)
+		}
+		if done {
+			exitRuntime("deliver", "", *traceID, cli.CodeConflict, fmt.Errorf("%w: task %s already delivered", controlplane.ErrTaskAlreadyDelivered, taskID), "Inspect with g8s get "+taskID, *jsonl)
+		}
+	}
 	// 2. Read the task's result JSON (or explicit --worktree override for #427 preserved worktrees)
 	var res deliverableResult
 	if len(task.Result) > 0 {
@@ -223,6 +234,21 @@ func runDeliver(args []string) {
 		exitUsage("deliver", "", *traceID,
 			fmt.Sprintf("no deliverable pointer for %s (attempt was not worktree-isolated, failed, or predates the pointer contract)", taskID),
 			"Pass --worktree <dir> to deliver a preserved worktree after supervisor inspection", *jsonl)
+	}
+
+	recorded := ""
+	if res.Deliverable != nil && res.Deliverable.Mode == "worktree" {
+		recorded = strings.TrimSpace(res.Deliverable.Dir)
+	}
+	if (recorded != "" && !sameDirectory(recorded, deliverableDir)) || (*pruneWorktree && (!verifiedOK || recorded == "")) || sameDirectory(cwd, deliverableDir) {
+		exitRuntime("deliver", "worktree", *traceID, cli.CodeDenied, fmt.Errorf("refused worktree %s: no matching accepted worktree for task %s", deliverableDir, taskID), "Inspect the recorded worktree with g8s get "+taskID, *jsonl)
+	}
+	if *pruneWorktree && !*dryRun {
+		sourceLock, err := lockReader(deliverableDir, 0)
+		if err != nil || sourceLock == nil {
+			exitRuntime("deliver", "worktree", *traceID, cli.CodeConflict, fmt.Errorf("cannot lock worktree %s for pruning: %v", deliverableDir, err), "Retry g8s deliver "+taskID+" after verification", *jsonl)
+		}
+		defer giveBack(sourceLock)
 	}
 
 	// 3. In the pointer dir, run `git status --porcelain -z`
@@ -367,28 +393,14 @@ func runDeliver(args []string) {
 	}
 	defer receipts.Close()
 
-	rc, err := receipts.VerifyReceipt(receiptID)
-	if err != nil {
-		var expErr *receipt.ExpiredError
-		if errors.As(err, &expErr) {
-			consumedList, listErr := receipts.ListReceipts(taskID, time.Time{}, "consumed")
-			if listErr == nil {
-				for _, item := range consumedList {
-					if item != nil && item.ReceiptID == receiptID && item.Consumed && item.ConsumerTaskID != nil && *item.ConsumerTaskID == taskID {
-						rc = item
-						err = nil
-						break
-					}
-				}
-			}
-		}
-	}
+	rc, err := receipts.DeliveryReceipt(receiptID, taskID)
 	if err != nil {
 		exitRuntime("deliver", "", *traceID, cli.CodeDenied,
 			fmt.Errorf("load receipt %s: %w", receiptID, err),
-			"A valid write receipt is required to deliver workspace changes", *jsonl)
+			"Inspect the task receipt with g8s receipt show "+receiptID, *jsonl)
 	}
 
+	deliveryPoint("receipt")
 	matchReceiptPath := func(file string) bool {
 		return deliverPathMatchesScope(file, rc.AllowedPaths)
 	}
@@ -539,6 +551,7 @@ func runDeliver(args []string) {
 		}
 	}
 
+	deliveryPoint("head")
 	var toApply []string
 	seenToApply := make(map[string]bool)
 	for _, rel := range candidates {
@@ -614,210 +627,53 @@ func runDeliver(args []string) {
 		toDelete = append(toDelete, rel)
 	}
 
-	applied := []string{}
-	var deleted []string
+	applied := append([]string{}, toApply...)
+	deleted := append([]string{}, toDelete...)
 	if !*dryRun {
-		actorName := strings.TrimSpace(*actor)
-		if actorName == "" {
-			actorName = "f0-supervisor"
-		}
-		if derr := store.ClaimDelivery(context.Background(), taskID, actorName, currentHeadOID); derr != nil {
-			if errors.Is(derr, controlplane.ErrTaskAlreadyDelivered) {
-				exitRuntime("deliver", "", *traceID, cli.CodeConflict, derr,
-					"Task has already been delivered (exactly-one delivery fence)", *jsonl)
-			}
-			exitRuntime("deliver", "", *traceID, cli.CodeRuntime, derr,
-				"Failed to acquire task delivery fence", *jsonl)
-		}
-		releaseClaimIfUnlanded := func() {
-			if len(applied) == 0 {
-				store.ReleaseDeliveryClaim(context.Background(), taskID)
-			}
-		}
-
-		type stagedFile struct {
-			tmpPath  string
-			destPath string
-			rel      string
-		}
-		var staged []stagedFile
-		var createdTemps []string
-
-		cleanupTemps := func() {
-			for _, tmp := range createdTemps {
-				_ = os.Remove(tmp)
-			}
-			createdTemps = nil
-		}
-
-		for _, rel := range toApply {
-			srcPath := filepath.Join(deliverableDir, filepath.FromSlash(rel))
-			destPath := filepath.Join(cwd, filepath.FromSlash(rel))
-
-			srcInfo, err := os.Stat(srcPath)
-			if err != nil {
-				cleanupTemps()
-				releaseClaimIfUnlanded()
-				landedStr := "none"
-				if len(applied) > 0 {
-					landedStr = strings.Join(applied, ", ")
-				}
-				exitRuntime("deliver", "", *traceID, cli.CodeIO,
-					fmt.Errorf("stat deliverable file %s: %w (files landed: %s)", rel, err, landedStr), "", *jsonl)
-			}
-
-			destDir := filepath.Dir(destPath)
-			if err := os.MkdirAll(destDir, 0o755); err != nil {
-				cleanupTemps()
-				releaseClaimIfUnlanded()
-				landedStr := "none"
-				if len(applied) > 0 {
-					landedStr = strings.Join(applied, ", ")
-				}
-				exitRuntime("deliver", "", *traceID, cli.CodeIO,
-					fmt.Errorf("create parent directory for %s: %w (files landed: %s)", rel, err, landedStr), "", *jsonl)
-			}
-
-			// #973: for Tier-B TCB deliveries stage from the gate's hashed
-			// snapshot so the applied bytes are by construction the bytes the
-			// S0 approval digest binds — no second disk read between digest
-			// and apply. A rel missing from the snapshot is refused outright.
-			var content []byte
-			if tcContents != nil {
-				mapped, ok := tcContents[rel]
-				if !ok {
-					if canonRel := harness.CanonicalizeTCBPaths([]string{rel}); len(canonRel) == 1 {
-						mapped, ok = tcContents[canonRel[0]]
-					}
-				}
-				if !ok {
-					cleanupTemps()
-					releaseClaimIfUnlanded()
-					exitRuntime("deliver", "", *traceID, cli.CodeDenied,
-						fmt.Errorf("%s: gate snapshot has no content for %s — refusing to apply unverified bytes", harness.CodeTrustRootDigestMismatch, rel),
-						"Every applied file must be covered by the S0 approval artifact digest snapshot", *jsonl)
-				}
-				content = mapped
-			} else {
-				var readErr error
-				content, readErr = os.ReadFile(srcPath)
-				err = readErr
-			}
-			if err != nil {
-				cleanupTemps()
-				releaseClaimIfUnlanded()
-				landedStr := "none"
-				if len(applied) > 0 {
-					landedStr = strings.Join(applied, ", ")
-				}
-				exitRuntime("deliver", "", *traceID, cli.CodeIO,
-					fmt.Errorf("read deliverable file %s: %w (files landed: %s)", rel, err, landedStr), "", *jsonl)
-			}
-
-			mode := srcInfo.Mode().Perm()
-			if mode == 0 {
-				mode = 0o644
-			}
-
-			tmpFile, err := os.CreateTemp(destDir, ".g8s-deliver-*")
-			if err != nil {
-				cleanupTemps()
-				releaseClaimIfUnlanded()
-				landedStr := "none"
-				if len(applied) > 0 {
-					landedStr = strings.Join(applied, ", ")
-				}
-				exitRuntime("deliver", "", *traceID, cli.CodeIO,
-					fmt.Errorf("create temp file for %s: %w (files landed: %s)", rel, err, landedStr), "", *jsonl)
-			}
-			tmpPath := tmpFile.Name()
-			createdTemps = append(createdTemps, tmpPath)
-
-			if _, err := tmpFile.Write(content); err != nil {
-				tmpFile.Close()
-				cleanupTemps()
-				releaseClaimIfUnlanded()
-				landedStr := "none"
-				if len(applied) > 0 {
-					landedStr = strings.Join(applied, ", ")
-				}
-				exitRuntime("deliver", "", *traceID, cli.CodeIO,
-					fmt.Errorf("write temp file for %s: %w (files landed: %s)", rel, err, landedStr), "", *jsonl)
-			}
-			_ = tmpFile.Chmod(mode)
-			if err := tmpFile.Close(); err != nil {
-				cleanupTemps()
-				releaseClaimIfUnlanded()
-				landedStr := "none"
-				if len(applied) > 0 {
-					landedStr = strings.Join(applied, ", ")
-				}
-				exitRuntime("deliver", "", *traceID, cli.CodeIO,
-					fmt.Errorf("close temp file for %s: %w (files landed: %s)", rel, err, landedStr), "", *jsonl)
-			}
-
-			staged = append(staged, stagedFile{tmpPath: tmpPath, destPath: destPath, rel: rel})
-		}
-
-		for i, s := range staged {
-			if err := os.Rename(s.tmpPath, s.destPath); err != nil {
-				for j := i; j < len(staged); j++ {
-					_ = os.Remove(staged[j].tmpPath)
-				}
-				releaseClaimIfUnlanded()
-				landedStr := "none"
-				if len(applied) > 0 {
-					landedStr = strings.Join(applied, ", ")
-				}
-				exitRuntime("deliver", "", *traceID, cli.CodeIO,
-					fmt.Errorf("rename applied file %s: %w (files landed: %s)", s.rel, err, landedStr), "", *jsonl)
-			}
-			applied = append(applied, s.rel)
-		}
-
+		remove := append([]string{}, toDelete...)
 		for _, op := range validRenameOps {
-			newDest := filepath.Join(cwd, filepath.FromSlash(op.newPath))
-			oldDest := filepath.Join(cwd, filepath.FromSlash(op.oldPath))
-			oldInfo, oldErr := os.Lstat(oldDest)
-			if oldErr != nil {
-				if os.IsNotExist(oldErr) {
-					continue
-				}
-				exitRuntime("deliver", "", *traceID, cli.CodeIO, fmt.Errorf("stat old path %s after rename: %w", op.oldPath, oldErr), "", *jsonl)
-			}
-			newInfo, newErr := os.Lstat(newDest)
-			if newErr == nil && os.SameFile(newInfo, oldInfo) {
-				continue
-			}
-			if err := os.Remove(oldDest); err != nil && !os.IsNotExist(err) {
-				exitRuntime("deliver", "", *traceID, cli.CodeIO, fmt.Errorf("remove old path %s after rename: %w", op.oldPath, err), "", *jsonl)
+			if !slices.Contains(remove, op.oldPath) && !slices.Contains(toApply, op.oldPath) {
+				remove = append(remove, op.oldPath)
 			}
 		}
-
-		for _, rel := range toDelete {
-			destPath := filepath.Join(cwd, filepath.FromSlash(rel))
-			if err := os.Remove(destPath); err != nil && !os.IsNotExist(err) {
-				exitRuntime("deliver", "", *traceID, cli.CodeIO, fmt.Errorf("remove deleted file %s: %w", rel, err), "", *jsonl)
+		plan := deliveryPlan{Task: taskID, DB: dbPath, Root: cwd}
+		if err := plan.run(journal, deliverableDir, currentHeadOID, strings.TrimSpace(*actor), toApply, remove, tcContents, store, task, receipts, rc); err != nil {
+			code := cli.CodeConflict
+			var consumed *receipt.AlreadyConsumedError
+			if errors.Is(err, receipt.ErrClaimFenceStale) || errors.As(err, &consumed) {
+				code = cli.CodeDenied
 			}
-			deleted = append(deleted, rel)
+			exitRuntime("deliver", "", *traceID, code, fmt.Errorf("delivery of %s refused: %w", taskID, err), "Inspect with git status and g8s get "+taskID+" before retrying g8s deliver "+taskID, *jsonl)
 		}
-	} else {
-		applied = append(applied, toApply...)
-		deleted = append(deleted, toDelete...)
 	}
-
 	pruned := false
 	if *pruneWorktree && !*dryRun {
-		rmCmd := exec.Command("git", "worktree", "remove", "--force", "--", deliverableDir)
-		rmCmd.Dir = cwd
-		if out, rmErr := rmCmd.CombinedOutput(); rmErr == nil {
-			pruned = true
-		} else {
-			fmt.Fprintf(os.Stderr, "warning: failed to remove worktree %s: %v (%s)\n", deliverableDir, rmErr, strings.TrimSpace(string(out)))
+		// The source lock excludes other g8s readers. Keep ignored, skipped
+		// and newly edited files instead of forcing them out with the worktree.
+		current, err := exec.Command("git", "-C", deliverableDir, "status", "--porcelain", "--ignored", "-z").Output()
+		safe := err == nil && bytes.Equal(current, out) && len(skipped) == 0 && len(filteredCandidates) == len(seenCandidates)
+		for _, rel := range toApply {
+			a, e := diskFingerprint(filepath.Join(deliverableDir, rel))
+			b, f := diskFingerprint(filepath.Join(cwd, rel))
+			if e != nil || f != nil || a != b {
+				safe = false
+				break
+			}
 		}
-		brCmd := exec.Command("git", "branch", "-D", "--", "wt/"+taskID)
-		brCmd.Dir = cwd
-		_, _ = brCmd.CombinedOutput()
+		if !safe {
+			fmt.Fprintf(os.Stderr, "warning: refused prune of %s because some work may be undelivered. Inspect with git -C %q status --ignored\n", deliverableDir, deliverableDir)
+		} else {
+			rmCmd := exec.Command("git", "worktree", "remove", "--force", "--", deliverableDir)
+			rmCmd.Dir = cwd
+			if out, rmErr := rmCmd.CombinedOutput(); rmErr == nil {
+				pruned = true
+				brCmd := exec.Command("git", "branch", "-d", "--", "wt/"+taskID)
+				brCmd.Dir = cwd
+				_, _ = brCmd.CombinedOutput()
+			} else {
+				fmt.Fprintf(os.Stderr, "warning: failed to remove worktree %s: %v (%s)\n", deliverableDir, rmErr, strings.TrimSpace(string(out)))
+			}
+		}
 	}
 
 	recordDeliverTaskTelemetry(task, len(applied)+len(deleted), len(rc.AllowedPaths), 0, true)

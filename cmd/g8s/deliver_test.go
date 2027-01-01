@@ -31,7 +31,7 @@ func createWorktree(t *testing.T, repoDir, branch string) string {
 	return wtDir
 }
 
-func issueTestReceipt(t *testing.T, rcDbPath string, allowedPaths []string) string {
+func issueTestReceipt(t *testing.T, rcDbPath string, allowedPaths []string, extra ...receipt.IssueOption) string {
 	t.Helper()
 	mgr, err := receipt.NewReceiptManager(rcDbPath, nil)
 	if err != nil {
@@ -39,7 +39,7 @@ func issueTestReceipt(t *testing.T, rcDbPath string, allowedPaths []string) stri
 	}
 	defer mgr.Close()
 
-	rc, err := mgr.IssueReceipt("test-issuer", allowedPaths, time.Hour,
+	rc, err := mgr.IssueReceipt("test-issuer", allowedPaths, time.Hour, append([]receipt.IssueOption{
 		receipt.WithCanonicalEnvelope(&receipt.CanonicalEnvelope{
 			SchemaURI:      "g8s://envelope/write-receipt/v1",
 			FieldOrder:     []string{"receipt_id", "issuer", "allowed_paths", "expires_at", "consumed", "consumer_task_id", "created_at"},
@@ -50,7 +50,7 @@ func issueTestReceipt(t *testing.T, rcDbPath string, allowedPaths []string) stri
 			PipelineDigest: "cli-default",
 		}),
 		receipt.WithProvenanceContext("g8s/"+Version, Commit, "trace-test"),
-	)
+	}, extra...)...)
 	if err != nil {
 		t.Fatalf("IssueReceipt: %v", err)
 	}
@@ -1194,7 +1194,11 @@ func TestDeliverPreservedWorktreeOverrideAndCrossRepo(t *testing.T) {
 		t.Fatalf("SubmitTask: %v", err)
 	}
 
-	res := runDeliverCmd(t, binPath, callerDir, dbPath, task.TaskID, "--worktree", wtDir, "--prune-worktree")
+	denied := runDeliverCmd(t, binPath, callerDir, dbPath, task.TaskID, "--worktree", wtDir, "--prune-worktree")
+	if denied.exitCode == 0 || !strings.Contains(denied.stderr, "worktree") {
+		t.Fatal("unowned prune must fail")
+	}
+	res := runDeliverCmd(t, binPath, callerDir, dbPath, task.TaskID, "--worktree", wtDir)
 	if res.exitCode != 0 {
 		t.Fatalf("expected exit code 0, got %d. stderr: %s, stdout: %s", res.exitCode, res.stderr, res.stdout)
 	}
@@ -1203,13 +1207,10 @@ func TestDeliverPreservedWorktreeOverrideAndCrossRepo(t *testing.T) {
 	if err := json.Unmarshal(res.envelope.Data, &data); err != nil {
 		t.Fatalf("unmarshal envelope data: %v", err)
 	}
-	if !data.PrunedWorktree {
-		t.Fatalf("expected PrunedWorktree=true when --prune-worktree is passed")
+	if data.PrunedWorktree {
+		t.Fatal("unowned worktree pruned")
 	}
-	if _, statErr := os.Stat(wtDir); !os.IsNotExist(statErr) {
-		t.Fatalf("expected worktree %s to be pruned after --prune-worktree, got err=%v", wtDir, statErr)
-	}
-
+	raceContents(t, wtDir, "recovered.txt", "recovered deliverable")
 	got, err := os.ReadFile(filepath.Join(siblingRepoDir, "recovered.txt"))
 	if err != nil {
 		t.Fatalf("recovered.txt not delivered to siblingRepoDir: %v", err)
