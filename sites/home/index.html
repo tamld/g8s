@@ -11,7 +11,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="canonical" href="https://g8s.flowaxon.com/">
-<meta name="theme-color" content="#DCE9FF">
+<meta name="theme-color" content="#EEF0F8">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://g8s.flowaxon.com/">
 <meta property="og:title" content="g8s: the gate for AI coding agents">
@@ -19,51 +19,64 @@
 <meta property="og:image" content="https://g8s.flowaxon.com/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A gate named g8s stops three orange blocks in front of a blue city">
+<meta property="og:image:alt" content="A gate named g8s stops three orange blocks in front of a pale blue city">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="/assets/fonts/chivo.css">
+<link rel="preload" href="/assets/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-:root{--ink:#0B1440;--blue:#1F4DFF;--orange:#FF4B14;--yellow:#FFD21F;color-scheme:light}
+:root{--ink:#2A3054;--dim:#565D82;--paper:#EEF0F8;--g8s:#4259C9;--side:max(16px,5vw,calc(50vw - 640px));color-scheme:light}
+@font-face{font-family:Figtree;font-weight:400 700;font-display:swap;src:url(/assets/fonts/figtree-latin.woff2) format('woff2')}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:#DCE9FF;color:var(--ink);font:17px/1.5 Chivo,Arial,sans-serif;overflow-x:clip}
-a{color:inherit}a:focus-visible,button:focus-visible{outline:4px solid var(--blue);outline-offset:3px}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 Figtree,system-ui,Arial,sans-serif;overflow-x:clip}
+a{color:inherit;text-underline-offset:4px}a:focus-visible,button:focus-visible{outline:3px solid var(--g8s);outline-offset:3px}
+button{font:inherit;color:inherit;border:0;cursor:pointer}
+h1,h2,h3,p,dl,dd,ul{margin:0;padding:0}h1,h2,h3{font-weight:600;text-wrap:balance}ul{list-style:none}p,li{text-wrap:pretty}
 canvas{position:absolute;inset:0;width:100%;height:100%}
-#tags span{position:absolute;left:0;top:0;padding:3px 9px;background:var(--ink);color:#fff;font-weight:700;font-size:14px;white-space:nowrap;pointer-events:none;opacity:0}
-header{position:absolute;z-index:3;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;padding:14px clamp(16px,4vw,56px)}
-header a{background:#fff;padding:10px 16px;font-weight:700;text-decoration:none}
-header a:first-child{font-weight:900;font-size:22px;padding:6px 14px}header a img{vertical-align:-5px;margin-right:8px}header a span{font-size:15px;font-weight:700;margin-left:12px}header a[href="#get"]{background:var(--yellow)}
-main{position:relative;padding:84px clamp(16px,4vw,56px) 40px;display:grid;gap:8px}
-.s{max-width:640px;background:#fff;padding:26px 28px 28px}
+#tags span{position:absolute;left:0;top:0;padding:5px 13px;border-radius:99px;background:#fff;font-size:15px;line-height:1.4;font-weight:500;white-space:nowrap;pointer-events:none;opacity:0;box-shadow:0 4px 14px #2A305426}
+header{position:absolute;z-index:3;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;padding:20px var(--side)}
+header a{text-decoration:none;min-height:44px;display:flex;align-items:center}
+header a:first-child{font-size:20px;font-weight:600}header img{margin-right:10px}header span{font-size:17px;font-weight:400;margin-left:14px}
+.night header a:first-child{color:#fff}
+header a+a,.copy{background:var(--g8s);color:#fff;border-radius:99px;padding:0 22px;font-weight:600}
+main{position:relative;padding:96px var(--side) 40px;display:grid;gap:12px}
+.s{max-width:640px;background:#fff;border-radius:24px;padding:28px 30px 30px}
 main>canvas,#tags,#bar{display:none}
-main.live{display:block;padding:0;height:100vh;height:100svh;min-height:560px;overflow:hidden}
+main.live{display:block;padding:0;height:100vh;height:100svh;min-height:640px;overflow:hidden}
 .live>canvas,.live>#tags{display:block}
-.live .s{position:absolute;z-index:2;left:clamp(16px,4vw,56px);top:46%;transform:translateY(-50%);width:min(430px,calc(100% - 32px));visibility:hidden;opacity:0;transition:opacity .25s}
+.live .s{position:absolute;z-index:2;left:var(--side);top:clamp(100px,19vh,220px);width:min(420px,calc(100% - 2*var(--side)));box-shadow:0 18px 48px #2A305420;visibility:hidden;opacity:0;transition:opacity .25s}
 .live .s.on{visibility:visible;opacity:1}
-.live #bar{position:absolute;z-index:3;left:clamp(16px,4vw,56px);right:clamp(16px,4vw,56px);bottom:20px;display:flex;gap:4px}
-#bar button{font:700 15px Chivo,Arial,sans-serif;border:0;background:#fff;color:var(--ink);min-height:48px;cursor:pointer}
-#play{flex:0 0 92px}#ch{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
-#ch button{position:relative;padding:4px 10px;text-align:left;overflow:hidden}
-#ch i{position:absolute;inset:auto 0 0;height:6px;background:var(--blue);transform-origin:0 0;transform:scaleX(0)}
-h1,h2{margin:0;font-weight:900;line-height:1.02;text-wrap:balance}
-h1{font-size:clamp(34px,4.2vw,52px)}.s h2{font-size:clamp(28px,3vw,38px)}
-.s p{margin:14px 0 0}
-code{font:14px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
-.s code{display:block;margin-top:14px;padding-top:12px;border-top:2px solid var(--ink)}
-.band{position:relative;z-index:2;padding:clamp(48px,7vw,104px) max(4vw,16px)}
-.in{max-width:1240px;margin:auto}
-.band h2{font-size:clamp(34px,4.4vw,52px);max-width:16em}
-#trust{background:var(--ink);color:#fff}
-.adv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:36px 0 0;padding:0;list-style:none}
-.adv li{background:#fff;color:var(--ink);padding:20px}
-.adv b{display:block;font-size:22px;font-weight:900}
-.why{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;margin-top:44px}
-.why b{display:block;font-size:20px;margin-bottom:4px}
-#get{background:var(--yellow)}
-.cmd{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}h3{margin:26px 0 0;font-size:18px;font-weight:700}#get p{margin-top:26px;max-width:44em}
-.cmd code{background:var(--ink);color:#fff;font-size:16px;padding:16px 20px;flex:0 1 auto}
-.cmd button{font:700 17px Chivo,Arial,sans-serif;border:0;background:#fff;color:var(--ink);padding:0 24px;min-height:52px;cursor:pointer}
-footer{position:relative;z-index:2;background:var(--yellow);padding:0 max(4vw,16px) 28px;font-weight:700}footer .in,footer nav{display:flex;flex-wrap:wrap;gap:4px 28px}footer .in{justify-content:space-between;align-items:center}footer a{padding:10px 0}
-@media(max-width:760px){header a span{display:block;margin:0;font-size:13px}.live .s{top:auto;bottom:84px;transform:none;padding:18px 20px}#ch button{padding:0;font-size:0}.s p{margin-top:8px;font-size:16px;line-height:1.4}.adv{grid-template-columns:repeat(2,minmax(0,1fr))}.why{grid-template-columns:minmax(0,1fr);gap:20px}}
+h1{font-size:44px;line-height:1.1;letter-spacing:-.02em}.s h2{font-size:34px;line-height:1.15;letter-spacing:-.015em}
+.s p{margin-top:14px;color:var(--dim)}
+code{font:15px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.s code{display:block;margin-top:18px;padding:12px 14px;border-radius:12px;background:var(--paper)}
+dl{margin-top:18px}dl div{display:flex;justify-content:space-between;gap:16px;padding:4px 0}dt{color:var(--dim)}
+dl .res{margin-top:10px;padding:11px 14px;border-radius:12px;background:#FFE0D4;color:#8A2C0C;font-weight:600}.res dt{color:inherit}.yes{display:none}
+[data-gate=yes] .no{display:none}[data-gate=yes] .yes{display:inline}[data-gate=yes] .res{background:#E1E6FB;color:var(--ink)}
+.live #bar{position:absolute;z-index:3;left:var(--side);right:var(--side);bottom:20px;display:flex;gap:12px;font-size:15px}
+#play,#ch{box-shadow:0 4px 18px #2A30541F}
+#play{flex:0 0 88px;min-height:48px;border-radius:99px;background:#fff;font-weight:600}
+#ch{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;padding:4px;border-radius:99px;background:#fff}
+#ch button{position:relative;z-index:0;min-height:40px;padding:0 6px;border-radius:99px;background:none;color:var(--dim)}
+#ch [aria-current=true]{color:var(--ink);font-weight:600}
+#ch i{position:absolute;z-index:-1;inset:0;background:#DCE2FB;clip-path:inset(0 100% 0 0)}
+.band{padding:clamp(56px,7vw,104px) var(--side)}
+.band h2{font-size:44px;line-height:1.1;letter-spacing:-.02em}
+#trust h2{max-width:15em}
+.adv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:36px}
+.adv li{background:#fff;border-radius:20px;padding:22px 24px 24px}
+.adv b{display:table;font-size:15px;font-weight:600;line-height:1.4;padding:4px 12px;margin-bottom:14px;border-radius:99px;background:#E1E6FB}
+.adv .c{background:#FFCDBB;color:#7A2408}.adv .h{background:#FFE6DC;color:#8A2C0C}
+.why{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px;margin-top:48px;color:var(--dim)}
+.why b{display:block;font-size:20px;font-weight:600;color:var(--ink);margin-bottom:4px}.why a{color:var(--g8s);font-weight:600}
+#get{background:#fff;display:grid;grid-template-columns:380px minmax(0,1fr);gap:40px}
+#get p{margin-top:20px;color:var(--dim)}
+#get li{background:var(--paper);border-radius:20px;padding:18px 18px 18px 24px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:20px}#get li+li{margin-top:16px}
+#get h3{font-size:20px;line-height:1.4;margin-bottom:4px}#get code{grid-row:2}
+.copy{grid-area:1/2/3/3;min-height:44px;min-width:88px}
+footer{background:#fff;padding:0 var(--side) 32px;color:var(--dim);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 28px}footer nav{display:flex;flex-wrap:wrap;gap:0 28px}footer a{padding:10px 0;color:var(--ink);font-weight:500}
+@media(max-width:1000px){.adv{grid-template-columns:repeat(2,minmax(0,1fr))}#get{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){header span{display:none}h1,.band h2{font-size:34px}.s h2{font-size:28px}
+.live .s{top:auto;bottom:84px;padding:20px 22px 22px}.s p{margin-top:8px;line-height:1.45}.s code,dl{margin-top:12px}dl div:not(.res){display:none}
+#ch button{font-size:0;padding:0}.adv{grid-template-columns:minmax(0,1fr);gap:12px}.why{grid-template-columns:minmax(0,1fr);gap:22px}#get li{padding:16px 18px}.copy{grid-area:auto;grid-column:1;justify-self:start;margin-top:12px}}
 </style>
 </head>
 <body>
@@ -73,39 +86,37 @@ footer{position:relative;z-index:2;background:var(--yellow);padding:0 max(4vw,16
 <article class="s"><h2>Nothing stopped it at one.</h2><p>It fixed your file, then tidied the ones next to it, then followed a path out of the project. It meant well. You find out later.</p></article>
 <article class="s"><h2>Rewind. Now it needs a receipt.</h2><p>With g8s, the agent starts with nothing. You name the files it may change. The receipt is signed and works once.</p><code>g8s receipt issue --path "internal/config/*.go"</code></article>
 <article class="s"><h2>It works on a copy, never on yours.</h2><p>Each attempt gets its own Git worktree. If the agent wanders off again, it does so over there.</p></article>
-<article class="s"><h2>The gate reads the receipt, not the excuse.</h2><p>One file was named, three were changed, so the whole attempt is refused. A new receipt and one clean change get through.</p><code>E_DIFF_FIREWALL_OUT_OF_SCOPE</code></article>
+<article class="s"><h2>The gate reads the receipt, not the excuse.</h2><p>One extra file is enough to refuse the whole attempt. A new receipt and one clean change get through.</p><dl><div><dt>Receipt names</dt><dd>1 file</dd></div><div><dt>Agent changed</dt><dd><span class="no">3 files</span><span class="yes">1 file</span></dd></div><div class="res"><dt>Gate</dt><dd><span class="no">Refused</span><span class="yes">Passed</span></dd></div></dl></article>
 <article class="s"><h2>One building only you can unlock.</h2><p>Some files guard the gate itself. Since 0.29.0, changing them takes your key, your passphrase and you at the terminal. No agent can sign for you.</p><code>g8s s0 approve --request request.json</code></article>
 <article class="s"><h2>One file asked. One file changed.</h2><p>The agent did the work. You review the one change you asked for, not everything it touched.</p></article>
 <canvas id="c" aria-hidden="true"></canvas><div id="tags" aria-hidden="true"></div>
 <nav id="bar" aria-label="Scenes"><button id="play" type="button">Pause</button><div id="ch"></div></nav>
 </main>
-<section class="band" id="trust"><div class="in">
+<section class="band" id="trust">
 <h2>Do not take our word for it. Read what we got wrong.</h2>
 <ul class="adv">
-<li><b>Critical</b>Workers inherited the operator's MCP servers. Fixed in 0.28.0.</li>
-<li><b>High</b>Read-only was not enforced for some agent CLIs. Fixed in 0.28.0.</li>
-<li><b>High</b>On Windows, a prompt could reach cmd.exe. Fixed in 0.28.0.</li>
-<li><b>Medium</b>Delivery followed links left by a worker. Fixed in 0.29.0.</li>
+<li><b class="c">Critical</b>Workers inherited the operator's MCP servers. Fixed in 0.28.0.</li>
+<li><b class="h">High</b>Read-only was not enforced for some agent CLIs. Fixed in 0.28.0.</li>
+<li><b class="h">High</b>On Windows, a prompt could reach cmd.exe. Fixed in 0.28.0.</li>
+<li><b class="m">Medium</b>Delivery followed links left by a worker. Fixed in 0.29.0.</li>
 </ul>
 <div class="why">
 <div><b>Published by us</b>We found these in our own reviews and wrote them up. <a href="https://github.com/tamld/g8s/security/advisories">Read the advisories</a></div>
 <div><b>Open to check</b>MIT licence, full source. Each release has checksums and a signature you can verify.</div>
 <div><b>Honest about limits</b>g8s does not make the model right. On Windows there is no operating system write jail, only the copy and the gate.</div>
-</div></div></section>
-<section class="band" id="get"><div class="in"><h2>Put the gate in before the next prompt.</h2>
-<h3>macOS and Linux</h3>
-<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/tamld/g8s/main/scripts/install.sh | bash</code><button type="button">Copy</button></div>
-<h3>Windows, in PowerShell</h3>
-<div class="cmd"><code>irm https://raw.githubusercontent.com/tamld/g8s/main/scripts/install.ps1 | iex</code><button type="button">Copy</button></div>
-<h3>With Homebrew, on macOS or Linux</h3>
-<div class="cmd"><code>brew install tamld/g8s/g8s</code><button type="button">Copy</button></div>
-<p>Both scripts compare the download with its published SHA-256 and stop if it differs. Packages for Debian, Fedora and Alpine are on the <a href="https://github.com/tamld/g8s/releases">releases page</a>.</p></div></section>
-<footer><div class="in"><span>g8s <span id="ver">latest release</span>, MIT licence</span><nav aria-label="More"><a href="/gate-room.html">Walk through the Gate Room</a><a href="/assets/g8s-reel.mp4">Watch a replay of a real run, 36 seconds</a><a href="https://github.com/tamld/g8s">GitHub</a></nav></div></footer>
+</div></section>
+<section class="band" id="get"><div><h2>Put the gate in before the next prompt.</h2><p>Both scripts compare the download with its published SHA-256 and stop if it differs. Packages for Debian, Fedora and Alpine are on the <a href="https://github.com/tamld/g8s/releases">releases page</a>.</p></div>
+<ul>
+<li><h3>macOS and Linux</h3><code>curl -fsSL https://raw.githubusercontent.com/tamld/g8s/main/scripts/install.sh | bash</code><button class="copy" type="button">Copy</button></li>
+<li><h3>Windows, in PowerShell</h3><code>irm https://raw.githubusercontent.com/tamld/g8s/main/scripts/install.ps1 | iex</code><button class="copy" type="button">Copy</button></li>
+<li><h3>With Homebrew, on macOS or Linux</h3><code>brew install tamld/g8s/g8s</code><button class="copy" type="button">Copy</button></li>
+</ul></section>
+<footer><span>g8s <span id="ver">latest release</span>, MIT licence</span><nav aria-label="More"><a href="/gate-room.html">Walk through the Gate Room</a><a href="/assets/g8s-reel.mp4">Watch a replay of a real run, 36 seconds</a><a href="https://github.com/tamld/g8s">GitHub</a></nav></footer>
 <script>
 document.getElementById('ver').textContent = document.querySelector('meta[name="g8s:version"]').content;
-document.querySelectorAll('.cmd button').forEach(b => b.onclick = async () => {
+document.querySelectorAll('.copy').forEach(b => b.onclick = async () => {
   try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = 'Copied'; }
-  catch { b.textContent = 'Select and copy'; }
+  catch { b.textContent = 'Select it'; }
 });
 </script>
 <script type="module" src="/assets/story.js"></script>

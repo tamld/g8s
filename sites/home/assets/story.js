@@ -1,24 +1,29 @@
 // The g8s story: one continuous scene, played as a film.
 // Everything is a function of p (0..6), the position in the story.
-// Colours carry the meaning: blue is your code, orange is what the agent touched, yellow is what only
-// a person controls. A light background means a gate is there, a dark one means nothing stops the agent.
+// Colours carry the meaning: pale blue is your code, orange is what the agent touched, yellow is what only
+// a person controls, deep blue is g8s. A light background means a gate is there, a dark one means nothing
+// stops the agent.
 import * as T from './vendor/three.module.js';
 const cl=x=>Math.min(1,Math.max(0,x)), ss=x=>{x=cl(x);return x*x*(3-2*x)}, seg=(p,a,b)=>ss((p-a)/(b-a)), mix=(a,b,t)=>a+(b-a)*t;
 const V=(x,y,z)=>new T.Vector3(x,y,z), C=h=>new T.Color(h);
-const INK=C('#0B1440'),BLUE=C('#1F4DFF'),SKY=C('#5C86FF'),ORANGE=C('#FF4B14'),YELLOW=C('#FFD21F'),WHITE=C('#FFFFFF');
+const INK=C('#474E78'),BLUE=C('#8FA5F2'),SKY=C('#B9C7F8'),ORANGE=C('#FF8259'),YELLOW=C('#F6CB62'),WHITE=C('#FFFFFF'),G8S='#4259C9';
 const cv=document.getElementById('c');
 const calm=matchMedia('(prefers-reduced-motion: reduce)');
 // No WebGL: this throws, the page keeps its plain list of scenes.
 const R=new T.WebGLRenderer({canvas:cv,antialias:true});
 R.setPixelRatio(Math.min(devicePixelRatio,1.75));R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap;
 const S=new T.Scene(),cam=new T.PerspectiveCamera(36,1,.1,200);
-S.background=C('#DCE9FF');
-S.add(new T.HemisphereLight(0xffffff,0x8fa2ff,1.7));
-const sun=new T.DirectionalLight(0xffffff,2.6);sun.position.set(-9,20,12);sun.target.position.set(1,0,0);sun.castShadow=true;
+S.background=C('#EEF0F8');
+S.add(new T.HemisphereLight(0xffffff,0xc9cbd6,2.3));
+const sun=new T.DirectionalLight(0xffffff,1.5);sun.position.set(-9,20,12);sun.target.position.set(1,0,0);sun.castShadow=true;
 sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-19,right:19,top:15,bottom:-15,near:1,far:60});sun.shadow.bias=-.0006;sun.shadow.normalBias=.03;
 S.add(sun,sun.target);
 const mat=(c,o={})=>new T.MeshLambertMaterial({color:c,...o});
-const box=(w,h,d,m)=>{const b=new T.Mesh(new T.BoxGeometry(w,h,d),m);b.castShadow=b.receiveShadow=true;return b};
+// Every block has round corners: a rounded outline, raised along y with a bevel.
+const round=(w,h,d,r=Math.min(w,h,d)*.24)=>{const e=Math.min(r,h/2)*.6,x=w/2-e,z=d/2-e,k=Math.max(.001,r-e),s=new T.Shape();
+ s.moveTo(k-x,-z);s.lineTo(x-k,-z);s.quadraticCurveTo(x,-z,x,k-z);s.lineTo(x,z-k);s.quadraticCurveTo(x,z,x-k,z);s.lineTo(k-x,z);s.quadraticCurveTo(-x,z,-x,z-k);s.lineTo(-x,k-z);s.quadraticCurveTo(-x,-z,k-x,-z);
+ const g=new T.ExtrudeGeometry(s,{depth:h-2*e,bevelSize:e,bevelThickness:e,bevelSegments:4,curveSegments:6});g.rotateX(-Math.PI/2);g.translate(0,e-h/2,0);return g};
+const box=(w,h,d,m,r)=>{const b=new T.Mesh(round(w,h,d,r),m);b.castShadow=b.receiveShadow=true;return b};
 
 // City: 7 x 7 files, the middle one is the trusted core.
 const N=7,G=1.25,MID=24,ASK=38,RX=-6,CX=9;
@@ -26,14 +31,14 @@ const H=[...Array(49)].map((_,i)=>.55+((i*37)%11)/11*1.7);H[MID]=3.1;H[ASK]=1.5;
 const at=i=>V((i%N-3)*G,0,(Math.floor(i/N)-3)*G);
 const touched=[ASK,39,32,31,30,37,44,45,46,33,26,19,12,5];   // the walk with no gate
 const strays=[39,31];                                       // what it also touches in the copy
-const city=x=>{const g=new T.Group();g.position.x=x;const plate=box(9.6,.5,9.6,mat('#FFFFFF'));plate.position.y=-.25;
- const m=new T.InstancedMesh(new T.BoxGeometry(1,1,1),mat('#FFFFFF'),49);m.castShadow=m.receiveShadow=true;m.frustumCulled=false;
+const city=x=>{const g=new T.Group();g.position.x=x;const plate=box(9.6,.5,9.6,mat('#FFFFFF'),.5);plate.position.y=-.25;
+ const m=new T.InstancedMesh(round(.96,1,.96,.22),mat('#FFFFFF'),49);m.castShadow=m.receiveShadow=true;m.frustumCulled=false;
  for(let i=0;i<49;i++)m.setColorAt(i,BLUE);g.add(plate,m);S.add(g);return{g,m}};
 const repo=city(RX),copy=city(CX);
 const ring=new T.Mesh(new T.TorusGeometry(.95,.09,10,40),mat('#FFFFFF'));ring.rotation.x=Math.PI/2;repo.g.add(ring);
 
 // Outside the project: where nobody sent the agent.
-const out=new T.Group();out.position.set(RX+3.75,0,-10);const op=box(3.2,.5,3.2,mat('#FFFFFF'));op.position.y=-.25;
+const out=new T.Group();out.position.set(RX+3.75,0,-10);const op=box(3.2,.5,3.2,mat('#FFFFFF'),.5);op.position.y=-.25;
 const omat=mat(BLUE),ob=box(1.3,1.5,1.3,omat);ob.position.y=.75;out.add(op,ob);S.add(out);
 const trail=box(.34,.12,1,mat(ORANGE));S.add(trail);
 
@@ -48,8 +53,8 @@ agent.add(body,visor,eye(-.2),eye(.2),mast,tip,hand(-.78),hand(.78));agent.trave
 
 // Receipt.
 const tc=document.createElement('canvas');tc.width=512;tc.height=640;const tex=new T.CanvasTexture(tc);tex.colorSpace=T.SRGBColorSpace;
-function drawTicket(){const x=tc.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,512,640);x.fillStyle='#0B1440';x.font='900 74px Chivo,Arial';x.fillText('Receipt',38,108);x.fillRect(38,140,436,8);
- x.font='34px ui-monospace,Consolas,monospace';['path','internal/config','/*.go','','uses   1','signed'].forEach((s,i)=>x.fillText(s,38,208+i*52));x.fillStyle='#FFD21F';x.fillRect(0,548,512,92);tex.needsUpdate=true}
+function drawTicket(){const x=tc.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,512,640);x.fillStyle='#2A3054';x.font='600 74px Figtree,Arial';x.fillText('Receipt',38,108);x.fillRect(38,140,436,8);
+ x.font='34px ui-monospace,Consolas,monospace';['path','internal/config','/*.go','','uses   1','signed'].forEach((s,i)=>x.fillText(s,38,208+i*52));x.fillStyle='#F6CB62';x.fillRect(0,548,512,92);tex.needsUpdate=true}
 drawTicket();document.fonts?.ready.then(drawTicket);
 const ticket=new T.Mesh(new T.BoxGeometry(1.7,2.12,.06),[0,0,0,0,1,0].map(f=>f?new T.MeshBasicMaterial({map:tex}):mat('#fff')));ticket.castShadow=true;S.add(ticket);
 
@@ -61,8 +66,8 @@ const post=z=>{const b=box(.6,4.2,.6,dk);b.position.set(0,2.1,z);return b},beam=
 const lamp=new T.Mesh(new T.SphereGeometry(.3,18,18),new T.MeshBasicMaterial({color:'#fff'}));lamp.position.set(.5,4.2,0);
 const arm=new T.Group();arm.position.set(0,1.1,-1.6);for(let i=0;i<7;i++){const b=box(.22,.32,.44,mat(i%2?'#fff':INK));b.position.z=.3+i*.44;arm.add(b)}
 const sc=document.createElement('canvas');sc.width=512;sc.height=128;const stx=new T.CanvasTexture(sc);stx.colorSpace=T.SRGBColorSpace;
-const drawSign=()=>{const x=sc.getContext('2d');x.fillStyle='#1F4DFF';x.fillRect(0,0,512,128);x.fillStyle='#fff';x.font='900 112px Chivo,Arial';x.textAlign='center';x.fillText('g8s',256,102);stx.needsUpdate=true};drawSign();document.fonts?.ready.then(drawSign);
-const sign=new T.Mesh(new T.PlaneGeometry(3.6,.9),new T.MeshBasicMaterial({map:stx}));sign.position.set(.41,4.95,0);sign.rotation.y=Math.PI/2;const sb=box(.8,.96,3.7,mat(BLUE));sb.position.y=4.95;gate.add(sign,sb);
+const drawSign=()=>{const x=sc.getContext('2d');x.fillStyle=G8S;x.fillRect(0,0,512,128);x.fillStyle='#fff';x.font='600 108px Figtree,Arial';x.textAlign='center';x.fillText('g8s',256,102);stx.needsUpdate=true};drawSign();document.fonts?.ready.then(drawSign);
+const sign=new T.Mesh(new T.PlaneGeometry(3.3,.82),new T.MeshBasicMaterial({map:stx}));sign.position.set(.415,4.95,0);sign.rotation.y=Math.PI/2;const sb=box(.8,1.06,3.84,mat(G8S));sb.position.y=4.95;gate.add(sign,sb);
 gate.add(post(-1.9),post(1.9),beam,lamp,arm);S.add(gate);
 const pk=[ASK,...strays].map(()=>{const b=box(.92,.92,.92,mat(ORANGE));S.add(b);return b});
 
@@ -80,7 +85,7 @@ const L=[tag('the file you asked for',anchor(RX+at(ASK).x,H[ASK]+.7,at(ASK).z),0
  tag('your repository',anchor(RX-2,3.4,-3.6),0,p=>p>2.65&&p<3.4),tag('its own copy',anchor(CX+1,3.4,-3.6),0,p=>p>2.75&&p<3.4),tag('not on the receipt',pk[2],1.2,p=>p>3.8&&p<4.12),tag('your key',key,2.3,p=>p>4.75&&p<5.2),tag('the one file that changed',anchor(RX+at(ASK).x,H[ASK]+.75,at(ASK).z),0,p=>p>5.85)];
 
 const SHOT=[[V(5,9,15),V(-5.4,1.2,0)],[V(-3,16,15),V(-5.4,0,-2.6)],[V(1.4,5,12.4),V(-.6,3.1,3.4)],[V(17,13,17),V(3.4,0,-.5)],[V(7.4,5.6,12.5),V(1.2,1.5,1.4)],[V(-11,9,14),V(-6,3,0)],[V(4,10,16),V(-5.4,.8,0)]];
-const BG=['#DCE9FF','#0B1440','#DCE9FF','#DCE9FF','#DCE9FF','#DCE9FF','#DCE9FF'].map(C);
+const BG=['#EEF0F8','#2A3054','#EEF0F8','#EEF0F8','#EEF0F8','#EEF0F8','#EEF0F8'].map(C);
 const home=V(-.6,2.9,3.6),q=new T.Object3D(),col=C('#fff'),v=V(0,0,0),look=V(0,0,0);
 const shade=i=>i===MID?YELLOW:i%3?BLUE:SKY;
 
@@ -142,6 +147,8 @@ function frame(ms){requestAnimationFrame(frame);const dt=Math.min(.1,(ms-last)/1
  if(going){sec=Math.min(END,sec+dt);if(sec>=END){going=false;ui()}}
  const to=where(sec);cur=calm.matches?Math.round(to):Math.abs(cur-to)>.6?to:mix(cur,to,.25);if(Math.abs(cur-to)<.0005)cur=to;
  const n=Math.round(cur);if(n!==shown){shown=n;cards.forEach((c,i)=>c.classList.toggle('on',i===n));chs.forEach((b,i)=>b.setAttribute('aria-current',i===n))}
- chs.forEach((b,i)=>b.lastChild.style.transform=`scaleX(${i<6?cl((sec-AT[i])/(AT[i+1]-AT[i])):sec>=END?1:0})`);
+ chs.forEach((b,i)=>b.lastChild.style.clipPath=`inset(0 ${100-100*(i<6?cl((sec-AT[i])/(AT[i+1]-AT[i])):sec>=END?1:0)}% 0 0 round 99px)`);
+ // The page follows the film: light text on the dark scene, and the verdict in the gate scene.
+ stage.classList.toggle('night',cur>.5&&cur<1.5);stage.dataset.gate=cur<4.27?'no':'yes';
  pose(cur,calm.matches?0:ms/1000);R.render(S,cam);labels(cur)}
 stage.classList.add('live');addEventListener('resize',size);size();requestAnimationFrame(frame);
