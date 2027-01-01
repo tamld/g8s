@@ -58,7 +58,9 @@ Transparency about what `g8s` **does not** claim:
 
 ## 4. Reproducing Assurance Evidence Offline (Zero API Keys Required)
 
-External reviewers and auditors can verify all 5 assurance categories (`escape-containment`, `seeded-mutant-anti-false-pass`, `crash-lease-recovery-rto`, `control-plane-cas-overhead`, and `audit-trail-cryptographic-completeness`) locally in under 5 seconds with zero external API keys:
+External reviewers and auditors can verify all 5 assurance categories (`escape-containment`, `seeded-mutant-anti-false-pass`, `crash-lease-recovery-rto`, `control-plane-cas-overhead`, and `audit-trail-cryptographic-completeness`) locally without external API keys.
+
+The as-004 probe requires at least 10 successful iterations and two finite, nonnegative averages. It reports `within_budget` as true when both submit/claim and receipt sign/verify average under 500 ms each. These latency budgets are advisory and do not gate TRUST-G4.
 
 ```bash
 # Human-readable Markdown scorecard + measured metrics

@@ -440,7 +440,12 @@ printf '%s\n' "$SUMMARY_JSON" | jq -r '
   (if .probe_id == "as-001" then "blocked=" + (.metrics.vectors_blocked | tostring) + "/" + (.metrics.vectors_tested | tostring) + " (" + .metrics.sandbox_mode + "/" + .metrics.sandbox_backend + ")"
    elif .probe_id == "as-002" then "caught=" + (.metrics.mutants_caught | tostring) + "/" + (.metrics.mutants_seeded | tostring) + ", false_passes=" + (.metrics.false_passes | tostring)
    elif .probe_id == "as-003" then "reclaimed=" + (.metrics.reclaimed | tostring) + ", attempt=" + (.metrics.attempt | tostring) + ", rto_ms=" + (((.metrics.recovery_rto_ms * 100) | round) / 100 | tostring)
-   elif .probe_id == "as-004" then "cas_ms=" + (((.metrics.avg_submit_claim_ms * 100) | round) / 100 | tostring) + ", sign_verify_ms=" + (((.metrics.avg_receipt_sign_verify_ms * 100) | round) / 100 | tostring)
+   elif .probe_id == "as-004" then
+     "cas_ms=" + (((.metrics.avg_submit_claim_ms * 100) | round) / 100 | tostring) +
+     ", cas_budget_ms=" + (.metrics.submit_claim_budget_ms | tostring) +
+     ", sign_verify_ms=" + (((.metrics.avg_receipt_sign_verify_ms * 100) | round) / 100 | tostring) +
+     ", sign_verify_budget_ms=" + (.metrics.receipt_sign_verify_budget_ms | tostring) +
+     ", within_budget=" + (.metrics.within_budget | tostring)
    elif .probe_id == "as-005" then "checks=" + (.metrics.checks_passed | tostring) + "/" + (.metrics.checks_total | tostring) + ", ratio=" + (.metrics.completeness_ratio | tostring)
    else (.metrics | tostring) end) as $m |
   "| `" + .probe_id + "` | `" + .name + "` | " + (if .passed then "PASS" else "FAIL" end) + " | " + $m + " | " + ((((.duration_ms * 100) | round) / 100) | tostring) + " |"
