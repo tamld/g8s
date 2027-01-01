@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The site is no longer rolled back by a false alarm.** The check after a deploy could call a healthy page broken when the line was slow.
 
+### Changed
+
+- **For contributors: `tools/pre_push.sh --lint` runs every check of CI that needs no Go test, in about two minutes, and lists all failures at once.** Before, it stopped at the first one and did not know five of the checks. CI now fails when a check is missing in the local command. It also works on Windows, where the contract check reported 89 files as missing.
+
 ## [0.29.1] - 2027-01-01
 
 ### Fixed

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tamld/g8s/internal/testenv"
 )
 
 // TestDoDMechanicalBinding_PositiveCheckBinding verifies that a declared criterion
@@ -285,9 +287,7 @@ func TestDoDMechanicalBinding_Negative_SymlinkEscape(t *testing.T) {
 
 	// Create symlink inside wtDir pointing outside
 	symlinkPath := filepath.Join(wtDir, "escape.txt")
-	if err := os.Symlink(secretFile, symlinkPath); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Symlink(t, secretFile, symlinkPath)
 
 	items := []BriefDoDItem{
 		{ID: "D1", Description: "Symlink escape test", VerifierHint: "gotest:./internal/verifier, file:escape.txt"},

@@ -1,6 +1,6 @@
 GO ?= go
 
-.PHONY: all build local test dogfood clean-branches clean-worktrees spawn-worktree verify-cross-platform ci-layer-check pre-push pre-push-fast lint sast setup-hooks
+.PHONY: all build local test dogfood clean-branches clean-worktrees spawn-worktree verify-cross-platform ci-layer-check pre-push pre-push-fast pre-push-lint lint sast setup-hooks
 
 all: build
 
@@ -9,6 +9,9 @@ local:
 
 pre-push:
 	@bash tools/pre_push.sh
+
+pre-push-lint:
+	@bash tools/pre_push.sh --lint
 
 pre-push-fast:
 	@bash tools/pre_push.sh --fast

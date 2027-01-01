@@ -6,11 +6,14 @@
 # Docs lane: hygiene, AI/brief lint, doc-contract, claims, version sync, link integrity.
 # Build lane: above doc gates + format, layer, vet, golangci (gosec/staticcheck), semgrep,
 #   tests/coverage (80%), optional -race, dogfood, optional cross-platform.
-# CI-only (not claimed here): gitleaks, govulncheck, CodeQL, coverage ratchet, D-09 reflection.
+# Every check runs, and the end lists all that failed: one run, not one failure for each push.
+# tools/local_gate_test.sh fails when quality.yml runs a check script that is missing here.
+# CI-only (not claimed here): gitleaks, govulncheck, CodeQL, fuzzing, D-09 reflection.
 #
 # Usage:
 #   ./tools/pre_push.sh              # Run full suite before push
 #   ./tools/pre_push.sh --fast       # Fast mode (skips -race & cross-platform)
+#   ./tools/pre_push.sh --lint       # Everything except the Go tests and builds (minutes)
 #   ./tools/pre_push.sh --impacted   # Scope Go tests via .g8s/feature-map.yml (fallback to full on hotspots/core)
 #   ./tools/pre_push.sh --fix        # Auto-format with gofmt & gofumpt first
 #
@@ -29,6 +32,7 @@ export PATH="$GOPATH_BIN:$PATH"
 export GOTOOLCHAIN="${GOTOOLCHAIN:-auto}"
 
 FAST_MODE=0
+LINT_MODE=0
 AUTO_FIX=0
 IMPACTED_MODE=0
 IMPACTED_PLAN_ONLY=0
@@ -36,12 +40,16 @@ IMPACTED_OVERRIDE_PATHS=""
 VERIFY_SCOPED_LOG=""
 RESOLVE_EXPECTED_PKGS=0
 # Build-lane step count (--fast skips race + cross-platform sub-steps only).
-BUILD_STEPS=15
+BUILD_STEPS=8
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --fast|-f)
             FAST_MODE=1
+            shift
+            ;;
+        --lint)
+            LINT_MODE=1
             shift
             ;;
         --fix)
@@ -80,10 +88,11 @@ while [ $# -gt 0 ]; do
             break
             ;;
         --help|-h)
-            echo "Usage: $0 [--fast|-f] [--impacted] [--fix] [--help|-h]"
+            echo "Usage: $0 [--fast|-f] [--lint] [--impacted] [--fix] [--help|-h]"
             echo ""
             echo "Options:"
             echo "  --fast, -f    Skip race detector, runtime feature/claims/benchmark audit, and Linux/Darwin cross-build (keeps Windows smoke build)"
+            echo "  --lint        Everything except the Go tests and builds"
             echo "  --impacted    Scope Go tests to impacted features/consumers via .g8s/feature-map.yml"
             echo "                (falls back to full ./... suite on hotspots, core/shared packages, or unmapped paths)"
             echo "  --fix         Auto-apply gofmt and gofumpt fixes before checking"
@@ -431,18 +440,108 @@ BLUE='\033[0;34m'
 BOLD='\033[1m'
 NC='\033[0m' # No Color
 
+FAILURES=()
+NOT_RUN=()
+STEP_FAILED=0
+
+# A pass that follows a failure belongs to the same check.
 pass() {
+    if [ "$STEP_FAILED" -eq 1 ]; then
+        STEP_FAILED=0
+        return 0
+    fi
     printf "  ${GREEN}✓${NC} %s\n" "$1"
 }
 
 fail() {
     printf "  ${RED}✗ [FAILED]${NC} %s\n" "$1"
+    FAILURES+=("$1")
+    STEP_FAILED=1
+}
+
+# finish ends the run with the list of every failed check.
+finish() {
     echo ""
-    echo -e "${RED}${BOLD}Pre-push checks FAILED.${NC} Fix the issues above before pushing to remote."
-    exit 1
+    if [ "${#NOT_RUN[@]}" -gt 0 ]; then
+        echo "Not run here, only CI checks it:"
+        printf '  - %s\n' "${NOT_RUN[@]}"
+    fi
+    if [ "${#FAILURES[@]}" -gt 0 ]; then
+        echo -e "${RED}${BOLD}Pre-push checks FAILED (${#FAILURES[@]}).${NC} Fix them together before pushing:"
+        printf '  - %s\n' "${FAILURES[@]}"
+        exit 1
+    fi
+    echo -e "${GREEN}${BOLD}✓ ALL PRE-PUSH CHECKS PASSED ($1).${NC}"
+    exit 0
+}
+
+# check starts one command as one check beside the others, at most G8S_GATE_JOBS at a time.
+# collect waits and shows the output of those that failed.
+CHECK_DIR=""
+CHECK_NAMES=()
+CHECK_PIDS=()
+check() {
+    [ -n "$CHECK_DIR" ] || CHECK_DIR=$(mktemp -d)
+    while [ "$(jobs -rp | wc -l)" -ge "${G8S_GATE_JOBS:-4}" ]; do
+        sleep 0.2
+    done
+    CHECK_NAMES+=("$1")
+    shift
+    "$@" >"$CHECK_DIR/${#CHECK_NAMES[@]}" 2>&1 </dev/null &
+    CHECK_PIDS+=("$!")
+}
+
+collect() {
+    local i
+    for i in "${!CHECK_PIDS[@]}"; do
+        if wait "${CHECK_PIDS[$i]}"; then
+            pass "${CHECK_NAMES[$i]}"
+        else
+            cat "$CHECK_DIR/$((i + 1))"
+            fail "${CHECK_NAMES[$i]}"
+            STEP_FAILED=0
+        fi
+    done
+    rm -rf "$CHECK_DIR"
+    CHECK_DIR=""
+    CHECK_NAMES=()
+    CHECK_PIDS=()
+}
+
+# Checks of both lanes: they read the tree and change nothing.
+both_lanes_checks() {
+    check "Doc-code contract" bash tools/ci_doc_contract_check.sh
+    check "Quantitative claims" bash tools/claims_check.sh
+    check "Brief anti-patterns" bash tools/brief_lint.sh docs/ spec/ docs/decisions/ skills/
+    check "AI anti-patterns" bash tools/ai_lint.sh
+    check "AI lint self-test" bash tools/ai_lint_test.sh
+    check "Brief lint self-test" bash tools/brief_lint_test.sh
+    check "Link integrity" bash tools/ci_link_integrity.sh
+    check "Version sync" bash tools/ci_version_sync_check.sh
+    check "Feature map in sync" bash tools/ci_feature_map_sync.sh
+    check "Platform matrix" bash tools/ci_platform_matrix_check.sh
+    check "Workflow supply chain" bash tools/ci_workflow_supply_check.sh
+    check "Semgrep policy" bash tools/ci_semgrep_check.sh
+    check "Local gate covers CI" bash tools/local_gate_test.sh
+}
+
+build_lane_checks() {
+    check "Layer ownership" bash tools/ci_layer_check.sh
+    check "Layer self-test" bash tools/ci_layer_check_test.sh
+    check "Semgrep self-test" bash tools/ci_semgrep_check_test.sh
+    check "Safe-merge self-test" bash tools/safe_merge_test.sh
+}
+
+documented_commands() {
+    local bin_dir rc=0
+    bin_dir=$(mktemp -d)
+    CGO_ENABLED=0 go build -o "$bin_dir/g8s" ./cmd/g8s && python3 tools/doc_commands_check.py --bin "$bin_dir/g8s" || rc=$?
+    rm -rf "$bin_dir"
+    return "$rc"
 }
 
 step() {
+    STEP_FAILED=0
     printf "\n${BLUE}${BOLD}[%s] %s${NC}\n" "$1" "$2"
 }
 
@@ -458,10 +557,8 @@ if [ "$DETECTED_LANE" = "docs" ]; then
     echo -e "${BOLD}======================================================${NC}"
     echo -e "${BOLD}       g8s Pre-Push Verification Harness (DOCS)       ${NC}"
     echo -e "${BOLD}======================================================${NC}"
-    echo "DOCS LANE: 6 gates"
-
     # 1. Git Hygiene Gate
-    step "1/6" "Verifying Git Hygiene..."
+    step "1/2" "Verifying Git Hygiene..."
     for f in coverage.out cover.out *.cover; do
         if git diff --cached --name-only | grep -q "^$f\$"; then
             fail "Test artifact $f is staged for commit. Remove it and add to .gitignore."
@@ -473,51 +570,13 @@ if [ "$DETECTED_LANE" = "docs" ]; then
     fi
     pass "Git hygiene clean"
 
-    # 2. AI & Brief Anti-Pattern Gate (DEBT-21 + DEBT-51)
-    step "2/6" "Running AI & Brief Anti-Pattern Gates..."
-    bash tools/ai_lint_test.sh >/dev/null
-    if ! bash tools/ai_lint.sh; then
-        fail "AI anti-patterns detected in source code."
+    step "2/2" "Checking documents and contracts..."
+    both_lanes_checks
+    if [ "$LINT_MODE" -eq 0 ]; then
+        check "Documented commands exist" documented_commands
     fi
-    bash tools/brief_lint_test.sh >/dev/null
-    if ! bash tools/brief_lint.sh docs/ spec/ docs/decisions/ skills/; then
-        fail "Brief anti-patterns detected."
-    fi
-    pass "AI and brief anti-pattern checks clean"
-
-    # 3. Documentation ↔ Code Contract Gate (Issue #208)
-    step "3/6" "Running Doc ↔ Code Contract Gate (Issue #208)..."
-    if ! bash tools/ci_doc_contract_check.sh; then
-        fail "Documentation and code contracts are out of sync."
-    fi
-    pass "Doc-code contracts synchronized"
-
-    # 4. Quantitative Claims Gate (#447)
-    step "4/6" "Running Quantitative Claims Gate (#447)..."
-    if ! bash tools/claims_check.sh; then
-        fail "Quantitative claims check failed."
-    fi
-    pass "Quantitative claims verified"
-
-    # 5. Version Sync Gate
-    step "5/6" "Running Version Sync Check..."
-    if ! bash tools/ci_version_sync_check.sh; then
-        fail "Version sync check failed."
-    fi
-    pass "Version sync verified"
-
-    # 6. Link Integrity Gate
-    step "6/6" "Running Link Integrity Gate..."
-    if ! bash tools/ci_link_integrity.sh; then
-        fail "Link integrity check failed."
-    fi
-    pass "Link integrity verified"
-
-    echo ""
-    echo -e "${GREEN}${BOLD}======================================================${NC}"
-    echo -e "${GREEN}${BOLD}  ✓ ALL PRE-PUSH CHECKS PASSED (DOCS LANE)!           ${NC}"
-    echo -e "${GREEN}${BOLD}======================================================${NC}"
-    exit 0
+    collect
+    finish "docs lane"
 fi
 
 echo -e "${BOLD}======================================================${NC}"
@@ -551,80 +610,26 @@ if [ -n "$UNFORMATTED" ]; then
     echo "$UNFORMATTED"
     fail "Files above are not gofmt-clean. Run 'gofmt -w <file>' or '$0 --fix'."
 fi
-if command -v gofumpt >/dev/null 2>&1; then
-    UNFORMATTED_FUMPT=$(gofumpt -l . 2>/dev/null | grep -v '^reference/' || true)
-    if [ -n "$UNFORMATTED_FUMPT" ]; then
-        echo "Unformatted files found by gofumpt:"
-        echo "$UNFORMATTED_FUMPT"
-        fail "Files above are not gofumpt-clean. Run 'gofumpt -w <file>' or '$0 --fix'."
-    fi
+if ! bash tools/gofumpt_check.sh .; then
+    fail "gofumpt is missing or files are not clean. Run 'gofumpt -w <file>' or '$0 --fix'."
 fi
 pass "gofmt and gofumpt formatting clean"
 
-# 3. Layer Ownership Gate
-step "3/${BUILD_STEPS}" "Running Layer Ownership Gate (DEBT-34)..."
-bash tools/ci_layer_check_test.sh >/dev/null
-pass "Layer check self-tests passed"
-if ! bash tools/ci_layer_check.sh; then
-    fail "Layer ownership rules violated (DEBT-34)."
-fi
-pass "Layer ownership verified"
+# 3. Documents, contracts, policies
+step "3/${BUILD_STEPS}" "Checking documents, contracts and policies..."
+both_lanes_checks
+build_lane_checks
+collect
 
-# 4. AI Anti-Pattern Gate
-step "4/${BUILD_STEPS}" "Running AI Anti-Pattern Gate (DEBT-21)..."
-bash tools/ai_lint_test.sh >/dev/null
-pass "AI lint self-tests passed"
-if ! bash tools/ai_lint.sh; then
-    fail "AI anti-patterns detected in source code."
-fi
-pass "AI anti-pattern checks clean"
-
-# 5. Brief Anti-Pattern Gate
-step "5/${BUILD_STEPS}" "Running Brief Anti-Pattern Gate (DEBT-51)..."
-bash tools/brief_lint_test.sh >/dev/null
-pass "Brief lint self-tests passed"
-if ! bash tools/brief_lint.sh docs/ spec/ docs/decisions/ skills/; then
-    fail "Brief anti-patterns detected."
-fi
-pass "Brief anti-pattern checks clean"
-
-# 6. Quantitative Claims Gate (#447) — quality.yml blocking step
-step "6/${BUILD_STEPS}" "Running Quantitative Claims Gate (#447)..."
-if ! bash tools/claims_check.sh; then
-    fail "Quantitative claims check failed."
-fi
-pass "Quantitative claims verified"
-
-# 7. Documentation ↔ Code Contract Gate
-step "7/${BUILD_STEPS}" "Running Doc ↔ Code Contract Gate (Issue #208)..."
-if ! bash tools/ci_doc_contract_check.sh; then
-    fail "Documentation and code contracts are out of sync."
-fi
-pass "Doc-code contracts synchronized"
-
-# 8. Version Sync Gate
-step "8/${BUILD_STEPS}" "Running Version Sync Check..."
-if ! bash tools/ci_version_sync_check.sh; then
-    fail "Version sync check failed."
-fi
-pass "Version sync verified"
-
-# 9. Link Integrity Gate (quality.yml — all lanes)
-step "9/${BUILD_STEPS}" "Running Link Integrity Gate..."
-if ! bash tools/ci_link_integrity.sh; then
-    fail "Link integrity check failed."
-fi
-pass "Link integrity verified"
-
-# 10. Pure-Go Vet Gate
-step "10/${BUILD_STEPS}" "Running Pure-Go Vet Gate (CGO_ENABLED=0)..."
+# 4. Pure-Go Vet Gate
+step "4/${BUILD_STEPS}" "Running Pure-Go Vet Gate (CGO_ENABLED=0)..."
 if ! CGO_ENABLED=0 go vet ./...; then
     fail "go vet reported errors."
 fi
 pass "go vet clean"
 
-# 11. GolangCI-Lint & Gosec SAST Quality Gate
-step "11/${BUILD_STEPS}" "Running GolangCI-Lint & Gosec SAST Quality Gate..."
+# 5. GolangCI-Lint & Gosec SAST Quality Gate
+step "5/${BUILD_STEPS}" "Running GolangCI-Lint & Gosec SAST Quality Gate..."
 LINTER_BIN=""
 if [ -x "$GOPATH_BIN/golangci-lint" ]; then
     LINTER_BIN="$GOPATH_BIN/golangci-lint"
@@ -634,25 +639,27 @@ fi
 
 if [ -n "$LINTER_BIN" ]; then
     GO_MOD_TOOLCHAIN="go$(awk '/^go / {print $2}' go.mod)"
-    if ! GOTOOLCHAIN="$GO_MOD_TOOLCHAIN" "$LINTER_BIN" run --timeout=10m; then
-        fail "golangci-lint (including gosec) reported issues."
+    WANTED_LINTER=$(awk '/golangci-lint-action/ {found=1} found && /version:/ {sub("v", "", $2); print $2; exit}' .github/workflows/quality.yml)
+    if ! "$LINTER_BIN" version 2>/dev/null | grep -qF "$WANTED_LINTER"; then
+        echo "  -> CI runs golangci-lint $WANTED_LINTER, this is another version; the findings can differ"
     fi
-    pass "golangci-lint + gosec clean (zero issues)"
+    # CI lints on Linux. Files for the other systems are seen only here.
+    for target in linux windows darwin; do
+        if ! GOOS="$target" GOTOOLCHAIN="$GO_MOD_TOOLCHAIN" "$LINTER_BIN" run --timeout=10m; then
+            fail "golangci-lint (including gosec) reported issues for $target."
+        fi
+        pass "golangci-lint + gosec clean for $target"
+    done
 else
     fail "golangci-lint not found (install to $GOPATH_BIN or PATH). quality.yml requires gosec/staticcheck/errcheck."
 fi
 
-# 12. Semgrep Offline AST SAST Gate
-step "12/${BUILD_STEPS}" "Running Semgrep AST Security Policy Gate (.semgrep/g8s-rules.yml)..."
-bash tools/ci_semgrep_check_test.sh >/dev/null
-pass "Semgrep SAST self-tests passed"
-if ! bash tools/ci_semgrep_check.sh; then
-    fail "Semgrep AST security policy check failed."
+if [ "$LINT_MODE" -eq 1 ]; then
+    finish "lint only: no Go tests, no builds"
 fi
-pass "Semgrep AST security policy clean"
 
-# 13. Dual-Pass Test Suite & Coverage Verification
-step "13/${BUILD_STEPS}" "Running Dual-Pass Test Suite & Coverage Verification..."
+# 6. Dual-Pass Test Suite & Coverage Verification
+step "6/${BUILD_STEPS}" "Running Dual-Pass Test Suite & Coverage Verification..."
 SCOPED_RUN=0
 TEST_TARGETS=("./...")
 RACE_TARGETS=("./internal/...")
@@ -716,7 +723,9 @@ if [ "$TEST_EXIT" -ne 0 ]; then
 fi
 pass "Pure-Go tests passed"
 
-if [ "$SCOPED_RUN" -eq 0 ]; then
+if [ "$TEST_EXIT" -ne 0 ]; then
+    echo "  -> Coverage and audit skipped: they need a green test run"
+elif [ "$SCOPED_RUN" -eq 0 ]; then
     echo "  -> Checking aggregate coverage >= 80% (matching CI Quality Gate)..."
     COV_RESULT=$(awk '
       /^ok[ \t]/ && !/cmd\/g8s/ {
@@ -735,7 +744,7 @@ if [ "$SCOPED_RUN" -eq 0 ]; then
         avg = total / count
         printf "%.2f %d", avg, count
       }
-    ' "$COV_FILE")
+    ' "$COV_FILE" || true)
 
     if [ -z "$COV_RESULT" ]; then
         fail "Coverage extraction failed."
@@ -749,6 +758,14 @@ if [ "$SCOPED_RUN" -eq 0 ]; then
         fail "Aggregate coverage ${avg}% is below 80% threshold."
     fi
     pass "Coverage threshold met (${avg}% >= 80%)"
+    # The baseline was measured on Linux; other systems compile other files.
+    if ! bash tools/ci_coverage_ratchet.sh --baseline .g8s/coverage-baseline --current "$avg"; then
+        if [ "$(uname -s)" = "Linux" ]; then
+            fail "Coverage is below the baseline."
+        else
+            echo "  -> Warning only: the number of CI can differ. New functions without a test are the usual cause."
+        fi
+    fi
 
     if [ "$FAST_MODE" -eq 0 ]; then
         echo "  -> Checking 100% RUNTIME_PROVEN Feature Audit, Claims Registry & Assurance Benchmark..."
@@ -762,22 +779,16 @@ if [ "$SCOPED_RUN" -eq 0 ]; then
         set -e
         if [ "$AUDIT_RC" -ne 0 ] || ! echo "$AUDIT_JSON" | jq -e '.data.valid == true and .data.total_features > 0 and .data.runtime_proven_count == .data.total_features and .data.static_only_count == 0 and .data.broken_runtime_count == 0 and .data.drifted_contract_count == 0' > /dev/null; then
             echo "$AUDIT_JSON" >&2
-            rm -f "$AUDIT_BIN"
-            AUDIT_BIN=""
             fail "Feature audit failed 100% RUNTIME_PROVEN gate."
         fi
         pass "Feature audit 100% RUNTIME_PROVEN"
 
         if ! bash tools/claims_check.sh --test-report "$COV_FILE"; then
-            rm -f "$AUDIT_BIN"
-            AUDIT_BIN=""
             fail "Runtime-proven quantitative claims check failed."
         fi
         pass "Runtime-proven quantitative claims verified"
 
         if ! bash tools/assurance_benchmark.sh --bin "$AUDIT_BIN" --json | jq -e '.score == 1 and .failed_probes == 0 and .passed_probes == 5' > /dev/null; then
-            rm -f "$AUDIT_BIN"
-            AUDIT_BIN=""
             fail "Offline assurance benchmark failed."
         fi
         rm -f "$AUDIT_BIN"
@@ -804,25 +815,27 @@ else
     echo "  -> Pass 2: Skipped (fast mode)"
 fi
 
-# 14. Dogfooding & Safe-Merge Harness Gate
-step "14/${BUILD_STEPS}" "Running Dogfooding & Safe-Merge Harness Gate..."
-if ! make dogfood; then
+# 7. Dogfooding and documented commands
+step "7/${BUILD_STEPS}" "Running Dogfooding and documented commands..."
+if ! command -v make >/dev/null 2>&1; then
+    NOT_RUN+=("Dogfooding roundtrip: make is not installed here")
+elif ! make dogfood; then
     fail "Dogfooding roundtrip failed."
+else
+    pass "Dogfooding roundtrip verified"
 fi
-pass "Dogfooding roundtrip verified"
-if [ -f "tools/safe_merge_test.sh" ]; then
-    if ! bash tools/safe_merge_test.sh >/dev/null; then
-        fail "Safe-merge harness self-tests failed."
-    fi
-    pass "Safe-merge harness self-tests passed"
-fi
+documented_commands || fail "A document names a command that does not exist."
+pass "Documented commands exist"
 
-# 15. Cross-Platform Compilation Gate
-step "15/${BUILD_STEPS}" "Running Cross-Platform Build Gate..."
+# 8. Cross-Platform Compilation Gate
+step "8/${BUILD_STEPS}" "Running Cross-Platform Build Gate..."
 if [ "$FAST_MODE" -eq 0 ]; then
-    if ! make verify-cross-platform; then
-        fail "Cross-platform build failed."
-    fi
+    for target in linux/amd64 darwin/arm64 windows/amd64; do
+        if ! GOOS="${target%/*}" GOARCH="${target#*/}" go build ./...; then
+            fail "Build failed for $target."
+        fi
+    done
+    bash tools/binary_size_check.sh --all-targets || fail "Binary size claim."
     pass "Linux, macOS, and Windows compilation successful"
 else
     echo "  -> Fast mode: running Windows cross-build smoke (GOOS=windows GOARCH=amd64)..."
@@ -832,8 +845,4 @@ else
     pass "Windows cross-platform smoke build successful (Linux/Darwin skipped in fast mode)"
 fi
 
-echo ""
-echo -e "${GREEN}${BOLD}======================================================${NC}"
-echo -e "${GREEN}${BOLD}  ✓ ALL PRE-PUSH CHECKS PASSED! Ready to push remote. ${NC}"
-echo -e "${GREEN}${BOLD}======================================================${NC}"
-exit 0
+finish "build lane"

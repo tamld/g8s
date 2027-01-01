@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tamld/g8s/internal/testenv"
 )
 
 // TestReadDeniedPathFragments proves the worker-facing fsops Read path
@@ -40,9 +42,7 @@ func TestReadDeniedPathFragments(t *testing.T) {
 		t.Fatal(err)
 	}
 	innocentLink := filepath.Join(scope, "innocent-link")
-	if err := os.Symlink(secretEnv, innocentLink); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Symlink(t, secretEnv, innocentLink)
 
 	read := func(t *testing.T, path string) error {
 		t.Helper()

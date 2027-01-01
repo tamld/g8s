@@ -222,6 +222,7 @@ fi
 #     Ensures every path referenced in manifest.json exists on disk.
 echo "--> [12/14] Verifying manifest.json path-existence (zero-stale contract)..."
 while IFS= read -r fpath; do
+    fpath="${fpath%$'\r'}" # Python on Windows ends its lines with CR LF
     if [ ! -e "$fpath" ]; then
         echo "::error::manifest.json references non-existent path: $fpath"
         FAILED=$((FAILED + 1))

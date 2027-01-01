@@ -43,6 +43,9 @@ if [ "$SPEC_ROOT" = "spec/openspec" ] && [ ! -d "$SPEC_ROOT" ] && [ -d "$GO_ROOT
     SPEC_ROOT="$GO_ROOT/docs/openspec/specs"
 fi
 
+# One search for all names: a search for each pin took minutes on Windows.
+GO_FUNCS=$(grep -rhoE 'func [A-Za-z0-9_]+\(' "$GO_ROOT" --include='*.go' 2>/dev/null | sort -u || true)
+
 FAIL=0
 WARN=0
 
@@ -102,9 +105,10 @@ for spec in "$SPEC_ROOT"/*.md "$SPEC_ROOT"/*/*.md "$GO_ROOT/spec/domains"/*/*.md
 
     while IFS= read -r record; do
         [ -n "$record" ] || continue
-        line_no=$(printf '%s' "$record" | cut -d: -f1)
-        title=$(printf '%s' "$record" | cut -d: -f2- | sed 's/:::[^:]*$//')
-        pin=$(printf '%s' "$record" | awk -F':::' '{print $NF}')
+        line_no=${record%%:::*}
+        title=${record#*:::}
+        pin=${title##*:::}
+        title=${title%:::*}
 
         if [ -z "$pin" ]; then
             # Pinning is required only for enforced deltas; a Proposed delta
@@ -123,8 +127,9 @@ for spec in "$SPEC_ROOT"/*.md "$SPEC_ROOT"/*/*.md "$GO_ROOT/spec/domains"/*/*.md
 
         IFS=',' read -r -a names <<< "$pin"
         for name in ${names[@]}; do
-            name=$(echo "$name" | tr -d ' ')
+            name=${name//[[:space:]]/}
             [ -n "$name" ] || continue
+            case $'\n'"$GO_FUNCS"$'\n' in *$'\n'"func ${name}("$'\n'*) continue ;; esac
             pin_found=0
             if [ -x "./bin/g8s" ] && ./bin/g8s search -q -F "func ${name}(" -g '*.go' "$GO_ROOT" 2>/dev/null; then
                 pin_found=1
