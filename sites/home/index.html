@@ -6,7 +6,7 @@
 <title>g8s — the gatekeepers</title>
 <meta name="description" content="g8s is a gate for AI coding agents. The agent works on a copy, with a receipt that names the files it may change. Anything else is refused.">
 <!-- The only version on this page. release.sh raises it and the deploy compares it with the latest release. -->
-<meta name="g8s:version" content="0.29.0">
+<meta name="g8s:version" content="0.29.1">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -99,6 +99,7 @@ footer{background:#fff;padding:0 var(--side) 32px;color:var(--dim);display:flex;
 <li><b class="h">High</b>Read-only was not enforced for some agent CLIs. Fixed in 0.28.0.</li>
 <li><b class="h">High</b>On Windows, a prompt could reach cmd.exe. Fixed in 0.28.0.</li>
 <li><b class="m">Medium</b>Delivery followed links left by a worker. Fixed in 0.29.0.</li>
+<li><b class="m">Medium</b>On Windows, a folder link led read, edit and search out of the scope. Fixed in 0.29.1.</li>
 </ul>
 <div class="why">
 <div><b>Published by us</b>We found these in our own reviews and wrote them up. <a href="https://github.com/tamld/g8s/security/advisories">Read the advisories</a></div>

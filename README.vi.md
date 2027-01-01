@@ -34,7 +34,7 @@ Khi các AI agent tự hành (Claude, GPT, Codex, Gemini) thực thi công việ
 
 | Chiều hướng | Khi không có g8s (Ambient Shell) | Khi có g8s (Zero-Trust Harness) |
 | :--- | :--- | :--- |
-| **Quyền hạn thực thi** | Trao toàn quyền máy chủ; worker có thể can thiệp bất kỳ đâu. | Cấu hình quyền theo role chặt chẽ (`read_only`, `workspace_write`). |
+| **Quyền hạn thực thi** | Trao toàn quyền máy chủ; worker có thể can thiệp bất kỳ đâu. | Cấu hình quyền theo role chặt chẽ (`read_only`, `automation_read`, `workspace_write`, `supplied_text`). |
 | **An toàn hệ thống file** | Thay đổi file trực tiếp làm hỏng working tree chính. | Biên nhận `WriteReceipt` ký Ed25519 (`rc1:`) dùng một lần, sandbox ghi ở nhân OS trên Unix (`Seatbelt` / `bwrap` / Landlock) và tường lửa diff worktree hậu kiểm (`VerifyWorktreeDiffScope`). |
 | **Cách ly tiến trình** | Tiến trình con sót lại dưới dạng zombie khi crash; rò rỉ khóa API môi trường. | Lọc bí mật môi trường theo allowlist từng provider (`ScrubEnv`) + cô lập process group / JobObject OS (`Setpgid`, `Pdeathsig` với Landlock, Win32 `JobObject`). Xem [Ma trận Containment 3-OS](docs/security/containment-matrix.md). |
 | **Tính bền vững của task** | Lưu trong bộ nhớ agent tạm bợ; mất khi ngắt kết nối. | Hàng đợi SQLite WAL với khóa Compare-And-Swap (CAS) nguyên tử. |
@@ -298,7 +298,7 @@ g8s mcp
 
 ### Agent Skills & Hiến chương Giám sát
 
-Hiến chương chuẩn cho giám sát viên `g8s` được lưu tại [`skills/g8s-supervisor/SKILL.md`](skills/g8s-supervisor/SKILL.md) (`v4.3.0`), đăng ký trong [`skills/manifest.json`](skills/manifest.json), và tuân thủ tiêu chuẩn tài liệu [`skills/g8s-supervisor/references/doc-standard.md`](skills/g8s-supervisor/references/doc-standard.md).
+Hiến chương chuẩn cho giám sát viên `g8s` được lưu tại [`skills/g8s-supervisor/SKILL.md`](skills/g8s-supervisor/SKILL.md) (`v4.5.2`), đăng ký trong [`skills/manifest.json`](skills/manifest.json), và tuân thủ tiêu chuẩn tài liệu [`skills/g8s-supervisor/references/doc-standard.md`](skills/g8s-supervisor/references/doc-standard.md).
 
 ### Áp dụng cho Repo khác qua Offer Bundle
 
@@ -389,6 +389,7 @@ Mọi mốc phát triển được nghiệm thu dựa trên bằng chứng kiể
 | **`v0.26.0`** đến **`v0.27.1`** (2026-11-20 đến 2026-11-21) | Kiểm khóa người `S0` trong `deliver`, tường lửa diff `-z` chặt hơn, `--require-kernel-sandbox`, trạng thái `TRUST-G1..G6` theo từng hệ điều hành. | **Xong** |
 | **`v0.28.0`** (2026-12-23) | Sửa ba lỗ hổng cách ly đã công bố, thêm policy cho supervisor, `quota`, `swarm verify`, `outcome`. | **Xong** |
 | **`v0.29.0`** (2026-12-24) | `s0 keygen` và `s0 approve`, sửa lỗi đi theo link do worker để lại trong worktree. | **Xong** |
+| **`v0.29.1`** (2027-01) | Kiểm tra phạm vi xử lý đúng các điểm nối thư mục trên Windows; các lệnh thêm worktree không còn xung đột khi chạy đồng thời; lệnh cài đặt qua pipe hoạt động trở lại. | **Xong** |
 | **`v0.30.0`** (Kế hoạch) | **Proxy Phân quyền MCP/Network F0/F1/F2, Vòng Tự cải tiến Có Kiểm soát v1 & Offer Đa Repo** ([#672](https://github.com/tamld/g8s/issues/672), [ADR-0042](docs/decisions/0042-verifiable-zero-trust-evolution-infrastructure.md)): proxy giới hạn năng lực MCP/HTTP trong worktree F1/F2 (mediated access; enforced network isolation khi OS/container chặn kết nối trực tiếp), vòng tự cải tiến canary `Tier A` dưới bộ cổng `TRUST-G1`–`TRUST-G6`, và kiểm chứng giữ chân Offer Bundle 90 ngày trên đa repo. | **Kế hoạch** |
 | **`v0.40.0`** (Kế hoạch) | **Cổng Tiền thực thi Mật mã học & Đồng thuận Phản biện Đa tác tử**: biên nhận nghiên cứu CVE/NVD & phản biện Socratic bắt buộc trước khi cấp `WriteReceipt` cùng chứng thực SLSA/SBOM. | **Kế hoạch** |
 | **`v1.0.0`** (GA Nghiệm thu Bằng chứng) | **Khóa Chuẩn Sản xuất GA**: nghiệm thu khi hoàn tất `v0.30.0` + `v0.40.0`, vượt qua toàn bộ cổng `TRUST-G1`–`TRUST-G6` của `ADR-0042` (`0` thoát ranh giới nghiêm trọng, `0` tự cấp quyền) và vượt qua **$\ge 50$ lượt thực thi thực tế có biên nhận** trên cả 4 hồ sơ miền chuẩn của Offer Bundle (`knowledge`, `security`, `infra`, `utility`) với **$\ge 90\%$ First-Pass Yield**. | **Kế hoạch** |

@@ -17,7 +17,7 @@ To prevent tight coupling and eliminate architectural fragility, `g8s` is strict
 │  • Spec Kit Constitution (`spec/constitution.md`) — Foundational Laws                   │
 │  • OpenSpec Delta Specifications (`spec/openspec/*.md`) — Incremental Contracts         │
 │  • Role Contracts (`collector`, `scout`, `verifier`...) & Permission Profiles           │
-│  • Write Receipt Schemas (`receipt-v1.schema.json`) & Task Schemas                     │
+│  • Write Receipt Schemas (`receipt-v1.schema.json`) & Task Schemas                      │
 │                                                                                         │
 │  👉 Role: Pure Intent, Human/AI Readable, Versioned Declarations, Zero Runtime Lock-in  │
 └────────────────────────────────────────────┬────────────────────────────────────────────┘
@@ -35,20 +35,20 @@ To prevent tight coupling and eliminate architectural fragility, `g8s` is strict
 │  • Stdio MCP Server: Standard JSON-RPC 2.0 interface (`internal/mcp`)                   │
 │  • Blast Radius Engine: LSP Client & Dependency Analyzer (`internal/analyzer`)          │
 │                                                                                         │
-│  👉 Role: The Pure-Go Kernel (~11MB Static Binary), Stateless Execution, Zero CGO        │
+│  👉 Role: The Pure-Go Kernel (~11MB Static Binary), Stateless Execution, Zero CGO       │
 └────────────────────────────────────────────┬────────────────────────────────────────────┘
                                              │
                                       Drives & Isolates
                                              │
 ┌────────────────────────────────────────────▼────────────────────────────────────────────┐
 │                             PLANE 3: INFRASTRUCTURE PLANE                               │
-│                            (PHYSICAL INFRASTRUCTURE PLANE)                             │
+│                            (PHYSICAL INFRASTRUCTURE PLANE)                              │
 │                                                                                         │
 │  • Worker Executables: Installed CLIs (`agy`, `claude`, `gemini`)                       │
-│  • Local Hardware & GPU Backends: `ollama` (VRAM), Local LLM endpoints                 │
-│  • Operating System Services: macOS `launchd`, Linux `systemd`, Windows Service         │
+│  • Local Hardware & GPU Backends: `ollama` (VRAM), Local LLM endpoints                  │
+│  • Operating System Services: macOS `launchd`, Linux `systemd`                          │
 │  • OS Security Boundaries: Process Groups, File Descriptors, POSIX `0600`/`0700`        │
-│  • Persistent State Store: `$XDG_STATE_HOME/g8s/` (`control-plane.sqlite3`)             │
+│  • Persistent State Store: `$XDG_STATE_HOME/g8s/` (`g8s.db`)                            │
 │                                                                                         │
 │  👉 Role: Raw Compute, System Daemons, Hardware Resources, Physical Sandboxes           │
 └─────────────────────────────────────────────────────────────────────────────────────────┘
