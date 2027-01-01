@@ -965,6 +965,10 @@ func (e *TelemetryEngine) QueryEvents(ctx context.Context, filter TraceFilter) (
 	var conditions []string
 	var args []any
 
+	if filter.ID != nil {
+		conditions = append(conditions, "id = ?")
+		args = append(args, *filter.ID)
+	}
 	if filter.TaskID != nil {
 		conditions = append(conditions, "task_id = ?")
 		args = append(args, *filter.TaskID)
@@ -1055,17 +1059,14 @@ func (e *TelemetryEngine) QueryEvents(ctx context.Context, filter TraceFilter) (
 }
 
 func (e *TelemetryEngine) GetEvent(ctx context.Context, id string) (*TraceEvent, error) {
-	filter := TraceFilter{Limit: 1}
-	events, err := e.QueryEvents(ctx, filter)
+	events, err := e.QueryEvents(ctx, TraceFilter{ID: &id, Limit: 1})
 	if err != nil {
 		return nil, err
 	}
-	for _, e := range events {
-		if e.ID == id {
-			return &e, nil
-		}
+	if len(events) == 0 {
+		return nil, ErrEventNotFound
 	}
-	return nil, ErrEventNotFound
+	return &events[0], nil
 }
 
 // EventsByTask returns all telemetry events recorded for a given task ID,

@@ -100,13 +100,18 @@ func TestTelemetryEngine_GetEventAndQueryFilters(t *testing.T) {
 	}
 
 	require.NoError(t, engine.IngestEvents(ctx, []TraceEvent{event1, event2}))
-	time.Sleep(100 * time.Millisecond)
+	waitFor(t, 10*time.Second, "both events must be stored", func() bool {
+		events, qErr := engine.QueryEvents(ctx, TraceFilter{})
+		return qErr == nil && len(events) == 2
+	})
 
-	// 1. GetEvent for the latest event
-	got, err := engine.GetEvent(ctx, "evt-custom-2")
-	require.NoError(t, err)
-	assert.Equal(t, "evt-custom-2", got.ID)
-	assert.Equal(t, "task-query-2", got.TaskID)
+	// 1. GetEvent finds any stored event, not only the latest one
+	for id, taskID := range map[string]string{"evt-custom-1": "task-query-1", "evt-custom-2": "task-query-2"} {
+		got, getErr := engine.GetEvent(ctx, id)
+		require.NoError(t, getErr, id)
+		assert.Equal(t, id, got.ID)
+		assert.Equal(t, taskID, got.TaskID)
+	}
 
 	// 2. GetEvent not found
 	_, err = engine.GetEvent(ctx, "nonexistent-id")

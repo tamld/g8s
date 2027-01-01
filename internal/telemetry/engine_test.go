@@ -44,8 +44,9 @@ func TestTelemetryEngine_IngestAndQuery(t *testing.T) {
 	err = engine.IngestEvent(ctx, event)
 	assert.NoError(t, err)
 
-	// Allow time for batch processor to flush
-	time.Sleep(100 * time.Millisecond)
+	waitFor(t, 10*time.Second, "the event must be stored", func() bool {
+		return countEventsByTask(t, engine, event.TaskID) == 1
+	})
 
 	// Query events
 	filter := TraceFilter{
@@ -96,9 +97,14 @@ func TestTelemetryEngine_DistillFailure(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	time.Sleep(300 * time.Millisecond)
-
 	// Check patterns were distilled
+	waitFor(t, 10*time.Second, "the repeated failure must become one pattern", func() bool {
+		found, pErr := engine.GetPatterns(ctx, PatternFilter{
+			PatternTypes: []FailureMode{FailureModeReadOnlyViolation},
+			Limit:        10,
+		})
+		return pErr == nil && len(found) > 0 && found[0].OccurrenceCount > 1 && found[0].ConfidenceScore > 0.3
+	})
 	patterns, err := engine.GetPatterns(ctx, PatternFilter{
 		PatternTypes: []FailureMode{FailureModeReadOnlyViolation},
 		Limit:        10,
