@@ -18,6 +18,7 @@ import (
 
 	"github.com/tamld/g8s/internal/controlplane"
 	"github.com/tamld/g8s/internal/dispatch"
+	"github.com/tamld/g8s/internal/lockfile"
 
 	"github.com/tamld/g8s/internal/reflex"
 	"github.com/tamld/g8s/internal/sandbox"
@@ -214,12 +215,25 @@ func sanitizeExportError(op, target string, err error) (string, string) {
 	return "io_error", fmt.Sprintf("%s %s: %s", op, target, clean)
 }
 
+// Only tests pause here, between the snapshot and the files made from it.
+var exportPoint = func() {}
+
 // ExportReceiptDetailed writes the redacted task snapshot as sealed evidence into the
 // attempt directory and centralized Evidence Lake, and persists the structured export outcome.
 func (s *Supervisor) ExportReceiptDetailed(ctx context.Context, taskID, runDir string) controlplane.ReceiptExportStatus {
 	now := float64(s.clock().UnixNano()) / 1e9
 	exportStatus := controlplane.ReceiptExportStatus{
 		UpdatedAt: now,
+	}
+
+	// The lock covers the snapshot and the files made from it, so an old
+	// runner cannot write its snapshot over the one of a later attempt.
+	var lockErr error
+	if s.evidenceDir != "" && os.MkdirAll(s.evidenceDir, 0o700) == nil {
+		var lock *lockfile.Lock
+		if lock, lockErr = lockfile.WaitLock(filepath.Join(s.evidenceDir, "export.lock"), 10*time.Second); lockErr == nil {
+			defer lock.Release()
+		}
 	}
 
 	snap, err := s.cp.GetTask(ctx, taskID)
@@ -238,6 +252,7 @@ func (s *Supervisor) ExportReceiptDetailed(ctx context.Context, taskID, runDir s
 		return exportStatus
 	}
 
+	exportPoint()
 	exportStatus.ClaimFence = controlplane.TaskClaimFenceVerdict(snap)
 	snapData, err := controlplane.CanonicalReceiptSnapshot(snap)
 	if err != nil {
@@ -267,7 +282,7 @@ func (s *Supervisor) ExportReceiptDetailed(ctx context.Context, taskID, runDir s
 		}
 	} else {
 		receiptPath := filepath.Join(runDir, "receipt.json")
-		if werr := os.WriteFile(receiptPath, snapData, 0o600); werr != nil {
+		if werr := publishFile(receiptPath, snapData); werr != nil {
 			fmt.Fprintf(os.Stderr, "[warn] worker: write %s: %v\n", receiptPath, werr)
 			cat, sErr := sanitizeExportError("write", "receipt.json", werr)
 			exportStatus.Local = controlplane.ExportDestinationStatus{
@@ -294,6 +309,16 @@ func (s *Supervisor) ExportReceiptDetailed(ctx context.Context, taskID, runDir s
 			Time:     now,
 			Category: "disabled",
 		}
+	} else if lockErr != nil {
+		fmt.Fprintf(os.Stderr, "[warn] worker: evidence of %s not exported, lock in %s: %v\n", taskID, s.evidenceDir, lockErr)
+		cat, sErr := sanitizeExportError("lock", "export.lock", lockErr)
+		exportStatus.Central = controlplane.ExportDestinationStatus{
+			Status:   controlplane.ExportStatusFailed,
+			Time:     now,
+			Category: cat,
+			Error:    sErr,
+			Path:     filepath.Join(taskID, "receipt.json"),
+		}
 	} else {
 		taskEvidenceDir := filepath.Join(s.evidenceDir, taskID)
 		if merr := os.MkdirAll(taskEvidenceDir, 0o700); merr != nil {
@@ -308,7 +333,7 @@ func (s *Supervisor) ExportReceiptDetailed(ctx context.Context, taskID, runDir s
 			}
 		} else {
 			evReceiptPath := filepath.Join(taskEvidenceDir, "receipt.json")
-			if werr := os.WriteFile(evReceiptPath, snapData, 0o600); werr != nil {
+			if werr := publishFile(evReceiptPath, snapData); werr != nil {
 				fmt.Fprintf(os.Stderr, "[warn] worker: write %s: %v\n", evReceiptPath, werr)
 				cat, sErr := sanitizeExportError("write", "receipt.json", werr)
 				exportStatus.Central = controlplane.ExportDestinationStatus{
@@ -321,7 +346,7 @@ func (s *Supervisor) ExportReceiptDetailed(ctx context.Context, taskID, runDir s
 			} else {
 				if snap.Attempts > 0 {
 					attemptPath := filepath.Join(taskEvidenceDir, fmt.Sprintf("attempt_%d.json", snap.Attempts))
-					if aerr := os.WriteFile(attemptPath, snapData, 0o600); aerr != nil {
+					if aerr := publishFile(attemptPath, snapData); aerr != nil {
 						fmt.Fprintf(os.Stderr, "[warn] worker: write %s: %v\n", attemptPath, aerr)
 					}
 				}
@@ -342,7 +367,9 @@ func (s *Supervisor) ExportReceiptDetailed(ctx context.Context, taskID, runDir s
 	exportStatus.FullyEvidenced = localOk && (s.evidenceDir == "" || exportStatus.Central.Status == controlplane.ExportStatusSucceeded)
 
 	// Persist outcome into control plane
-	_ = s.cp.RecordReceiptExport(ctx, taskID, exportStatus)
+	if rerr := s.cp.RecordReceiptExport(controlplane.WithAttempt(ctx, snap.Attempts), taskID, exportStatus); rerr != nil {
+		fmt.Fprintf(os.Stderr, "[warn] worker: export status of %s not stored: %v\n", taskID, rerr)
+	}
 
 	return exportStatus
 }
@@ -715,13 +742,21 @@ func (s *Supervisor) reapOrphans() {
 			if rerr != nil {
 				continue
 			}
+			rec := readChildRunRecord(attemptDir)
+			if rec == nil {
+				// A pid file without an identity record may belong to a child
+				// that is still being recorded: leave it alone while young.
+				if fi, serr := os.Stat(pidPath); serr == nil && time.Since(fi.ModTime()) < time.Minute {
+					continue
+				}
+			}
 			pid, perr := strconv.Atoi(strings.TrimSpace(string(raw)))
 			if perr != nil || pid <= 0 {
 				_ = os.Remove(pidPath)
 				continue
 			}
 			markerPath := filepath.Join(attemptDir, childRunMarkerName)
-			switch verifyReapCandidate(pid, readChildRunRecord(attemptDir)) {
+			switch verifyReapCandidate(pid, rec) {
 			case reapKeep:
 				continue // live attempt of a running worker — not ours to reap
 			case reapKill:

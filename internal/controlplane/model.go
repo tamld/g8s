@@ -88,6 +88,9 @@ type SupervisorTaskRow struct {
 	ParentTaskID *string
 	// Session ownership and isolation (issue #291)
 	SessionID *string
+
+	// readAt is updated_at as stored when this copy was read, 0 for a copy made by hand.
+	readAt float64
 }
 
 // SupervisorDecisionRow is one immutable entry in the supervisor audit

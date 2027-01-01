@@ -341,17 +341,52 @@ func providerRefusalDetected(stdoutText string) bool {
 	return false
 }
 
+// maxFailureOutputTail is how much of a provider's error output a failure
+// reason carries, so the operator sees the cause without digging in logs.
+const maxFailureOutputTail = 500
+
+// failureOutputTail returns the last maxFailureOutputTail bytes of a
+// provider's output, secrets removed by the same redactor used for stored
+// output. It returns "" when the output printed nothing.
+func failureOutputTail(output string) string {
+	clean := strings.TrimSpace(dispatch.SanitizeOutput(output))
+	if clean == "" {
+		return ""
+	}
+	if len(clean) > maxFailureOutputTail {
+		clean = clean[len(clean)-maxFailureOutputTail:]
+		clean = strings.TrimSpace(clean)
+	}
+	return strings.ToValidUTF8(clean, "")
+}
+
 // applyProviderStderrRefusal maps provider CLI refusals on stderr to ok=false (#825).
+// A generic process-exit failure also gets the last 500 characters of the
+// provider's error output in its reason.
 func applyProviderStderrRefusal(wr workerResult, stderr string) workerResult {
 	refusal, ok := provider.ClassifyProviderStderrRefusal(stderr)
 	if !ok {
-		return wr
+		return appendProcessExitOutput(wr, stderr)
 	}
 	wr.OK = false
 	wr.Status = "failed"
 	wr.Reason = refusal.Reason()
 	wr.Summary = "provider refused the dispatch (typed refusal on stderr)"
 	wr.Response = ""
+	return wr
+}
+
+// appendProcessExitOutput adds the provider's error output to a generic
+// process-exit reason, so a typed provider error is not lost in "exit code N".
+func appendProcessExitOutput(wr workerResult, stderr string) workerResult {
+	if wr.OK || !strings.HasPrefix(wr.Reason, "E_WORKER_PROCESS_EXIT") {
+		return wr
+	}
+	tail := failureOutputTail(stderr)
+	if tail == "" || strings.Contains(wr.Reason, tail) {
+		return wr
+	}
+	wr.Reason += ": " + tail
 	return wr
 }
 

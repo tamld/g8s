@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A worker that lost its lease can no longer write over the next attempt.** Heartbeats, verdicts, exported results and the start of a provider name the lease or the attempt, and the database refuses an old one.
+- **Two g8s processes that write at the same moment no longer lose work.** This concerns the signal log when it is rotated, supervisor tasks, metrics, the renewal of receipts, and commits of two supervisors in one worktree.
+- **Files that other processes read are replaced as a whole**: results, markers of failed worktrees, `child.pid`. The cleanup checks who a process is before it ends it.
+- A provider that ends with an error shows the last lines of its error output, with secrets removed.
+- A task that is cancelled while its provider starts ends like any cancelled running task.
 - **The site is no longer rolled back by a false alarm.** The check after a deploy could call a healthy page broken when the line was slow.
 
 ## [0.29.1] - 2027-01-01

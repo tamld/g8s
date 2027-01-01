@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tamld/g8s/internal/lockfile"
 	"github.com/tamld/g8s/internal/pathutil"
 
 	"modernc.org/sqlite"
@@ -346,8 +347,9 @@ func (s *Store) StartTaskContext(ctx context.Context, taskID, workerID, leaseTok
 		res, err := tx.ExecContext(ctx, `
 		UPDATE tasks SET state = 'RUNNING', updated_at = ?
 		WHERE task_id = ? AND state = 'LEASED'
-		  AND lease_owner = ? AND lease_token = ? AND cancel_requested = 0`,
-			now, taskID, workerID, leaseToken)
+		  AND lease_owner = ? AND lease_token = ? AND cancel_requested = 0
+		  AND (lease_expires_at IS NULL OR lease_expires_at > ?)`,
+			now, taskID, workerID, leaseToken, now)
 		if err != nil {
 			return err
 		}
@@ -384,11 +386,12 @@ func (s *Store) StartTask(taskID, workerID, leaseToken string) bool {
 }
 
 // RenewHeartbeat extends the lease of a LEASED or RUNNING task held by
-// workerID. It implements the spec interface exactly (owner-scoped, no
-// token argument); callers holding a lease token should prefer Heartbeat.
+// workerID. A runner binds ctx with WithLease, because two runners can have
+// the same worker name.
 // A mismatched owner yields ErrLeaseLost.
 func (s *Store) RenewHeartbeat(ctx context.Context, taskID, workerID string, extensionSeconds int) error {
-	return s.extendLease(ctx, taskID, workerID, "", extensionSeconds)
+	l, _ := ctx.Value(leaseKey{}).(heldLease)
+	return s.extendLease(ctx, taskID, workerID, l.token, extensionSeconds)
 }
 
 // Heartbeat extends the lease only when the caller presents the exact
@@ -720,6 +723,9 @@ const defaultMaxSignalFileBytes int64 = 1 << 20 // 1 MiB (#510)
 // Package-level var overridable by tests to test rotation with small byte limits (#510).
 var maxSignalFileBytes = defaultMaxSignalFileBytes
 
+// Only tests pause here, between the size check and the rename.
+var signalPoint = func() {}
+
 // appendTaskSignal appends a single terminal-transition signal JSON line to
 // <db-dir>/signals/tasks.jsonl.
 //
@@ -759,75 +765,35 @@ func (s *Store) appendTaskSignal(taskID, from, to string, ts time.Time) {
 		return
 	}
 
-	// Rotate before appending if current signals file exceeds maxSignalFileBytes (#510).
-	if maxSignalFileBytes > 0 {
-		var size int64
-		if s.signalFile != nil {
-			if fi, err := s.signalFile.Stat(); err == nil {
-				size = fi.Size()
-			} else if fi2, err2 := os.Stat(s.signalPath); err2 == nil {
-				size = fi2.Size()
-			}
-		} else if fi, err := os.Stat(s.signalPath); err == nil {
-			size = fi.Size()
-		}
-		if size > maxSignalFileBytes {
-			if s.signalFile != nil {
-				if closeErr := s.signalFile.Close(); closeErr != nil {
-					fmt.Fprintf(os.Stderr, "[warn] controlplane: close signals file: %v\n", closeErr)
-				}
-				s.signalFile = nil
-			}
-			rotatedPath := s.signalPath + ".1"
-			if err := os.Rename(s.signalPath, rotatedPath); err != nil {
+	dir := filepath.Dir(s.signalPath)
+	if err := pathutil.EnsureStateDir(dir); err != nil {
+		fmt.Fprintf(os.Stderr, "[warn] controlplane: mkdir signals dir %s: %v\n", dir, err)
+		return
+	}
+	// Several runners share this file. One lock covers the size check, the
+	// rename and the append, and no handle stays open: a cached one would
+	// write into the rotated file, and on Windows it would block the rename.
+	lock, err := lockfile.WaitLock(dir+".lock", 2*time.Second)
+	if err != nil {
+		// The database holds the truth. Append without rotating.
+		fmt.Fprintf(os.Stderr, "[warn] controlplane: signals lock: %v, appending without rotation\n", err)
+	} else {
+		defer lock.Release()
+		if fi, err := os.Stat(s.signalPath); err == nil && maxSignalFileBytes > 0 && fi.Size() > maxSignalFileBytes {
+			signalPoint()
+			if err := os.Rename(s.signalPath, s.signalPath+".1"); err != nil {
 				fmt.Fprintf(os.Stderr, "[warn] controlplane: rotate signals file: %v\n", err)
 			}
 		}
 	}
-
-	// A-5/C-10 (#984): verify the cached handle still points at the LIVE
-	// path before appending. A sibling process rotating the file (rename)
-	// moves the inode — a cached O_APPEND handle would keep writing into
-	// the rotated tasks.jsonl.1. Compare identities when both are
-	// statable; reopen by path when they diverge or the path is gone.
-	if s.signalFile != nil {
-		liveFi, liveErr := os.Stat(s.signalPath)
-		cachedFi, cachedErr := s.signalFile.Stat()
-		stale := false
-		if liveErr != nil {
-			stale = true // path gone: rotated (or removed) under us
-		} else if cachedErr == nil && !os.SameFile(liveFi, cachedFi) {
-			stale = true // different inode: renamed under us
-		}
-		if stale {
-			if closeErr := s.signalFile.Close(); closeErr != nil {
-				fmt.Fprintf(os.Stderr, "[warn] controlplane: close stale signals handle: %v\n", closeErr)
-			}
-			s.signalFile = nil
-		}
-	}
-
-	if s.signalFile == nil {
-		dir := filepath.Dir(s.signalPath)
-		if err := pathutil.EnsureStateDir(dir); err != nil {
-			fmt.Fprintf(os.Stderr, "[warn] controlplane: mkdir signals dir %s: %v\n", dir, err)
-			return
-		}
-		f, err := os.OpenFile(s.signalPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "[warn] controlplane: open signals file %s: %v\n", s.signalPath, err)
-			return
-		}
-		s.signalFile = f
-	}
-
-	if _, err := s.signalFile.Write(line); err != nil {
-		fmt.Fprintf(os.Stderr, "[warn] controlplane: write signals file: %v\n", err)
-		if closeErr := s.signalFile.Close(); closeErr != nil {
-			fmt.Fprintf(os.Stderr, "[warn] controlplane: close signals file: %v\n", closeErr)
-		}
-		s.signalFile = nil
+	f, err := os.OpenFile(s.signalPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[warn] controlplane: open signals file %s: %v\n", s.signalPath, err)
 		return
+	}
+	_, err = f.Write(line)
+	if err = errors.Join(err, f.Close()); err != nil {
+		fmt.Fprintf(os.Stderr, "[warn] controlplane: write signals file: %v\n", err)
 	}
 }
 

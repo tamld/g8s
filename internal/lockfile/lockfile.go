@@ -10,6 +10,7 @@ package lockfile
 import (
 	"errors"
 	"os"
+	"time"
 )
 
 // ErrContended reports that another process holds the lock.
@@ -35,4 +36,15 @@ func (l *Lock) Release() error {
 	}
 	l.f = nil
 	return err
+}
+
+// WaitLock waits up to limit for a lock that others hold only for one short
+// write. It returns ErrContended when the limit is over.
+func WaitLock(path string, limit time.Duration) (*Lock, error) {
+	for end := time.Now().Add(limit); ; time.Sleep(5 * time.Millisecond) {
+		l, err := TryLock(path)
+		if err == nil || !errors.Is(err, ErrContended) || time.Now().After(end) {
+			return l, err
+		}
+	}
 }

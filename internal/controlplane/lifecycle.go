@@ -96,7 +96,11 @@ func (s *Store) ConsumeWriteReceipt(ctx context.Context, receiptID, consumerTask
 		case cerr == nil:
 			return nil
 		case isReceiptConsumedErr(cerr):
-			return fmt.Errorf("%w (receipts ledger)", ErrReceiptAlreadyConsumed)
+			var used *receipt.AlreadyConsumedError
+			if errors.As(cerr, &used) && used.ConsumerTaskID == consumerTaskID {
+				return nil // an earlier attempt of this task died before it stored its result
+			}
+			return fmt.Errorf("%w (receipts ledger): %w", ErrReceiptAlreadyConsumed, cerr)
 		case !isReceiptUnknownErr(cerr):
 			return fmt.Errorf("consume write receipt: %w", cerr)
 		}
@@ -1041,6 +1045,11 @@ func (s *Store) Events(_ context.Context, taskID string) ([]TaskEvent, error) {
 // AcceptResult transitions a WORKER_COMPLETED task to SUPERVISOR_ACCEPTED using
 // atomic CAS inside a busy-retried SQLite WAL transaction.
 func (s *Store) AcceptResult(ctx context.Context, taskID string, supervisorID string) error {
+	return s.AcceptVerifiedResult(ctx, taskID, supervisorID, -1, 0)
+}
+
+// AcceptVerifiedResult binds a verdict to the attempt and optional mesh deadline.
+func (s *Store) AcceptVerifiedResult(ctx context.Context, taskID, supervisorID string, attempt int, until int64) error {
 	return withBusyRetry(func() error {
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
@@ -1067,13 +1076,17 @@ func (s *Store) AcceptResult(ctx context.Context, taskID string, supervisorID st
 		feedbackJSON, _ := json.Marshal(feedback)
 
 		res, err := tx.ExecContext(ctx,
-			`UPDATE tasks SET state = ?, supervisor_feedback = ?, updated_at = ? WHERE task_id = ? AND state = ?`,
-			StateSupervisorAccepted, string(feedbackJSON), now, taskID, StateWorkerCompleted)
+			`UPDATE tasks SET state = ?, supervisor_feedback = ?, updated_at = ? WHERE task_id = ? AND state = ?
+   AND (? < 0 OR attempts = ?) AND (? = 0 OR unixepoch() < ?)`,
+			StateSupervisorAccepted, string(feedbackJSON), now, taskID, StateWorkerCompleted, attempt, attempt, until, until)
 		if err != nil {
 			return err
 		}
 		if affected, _ := res.RowsAffected(); affected == 0 {
-			return fmt.Errorf("task %s is not in WORKER_COMPLETED state (concurrent transition)", taskID)
+			if until != 0 && s.clock().Unix() >= until {
+				return receipt.ErrClaimFenceStale
+			}
+			return fmt.Errorf("task %s is not in WORKER_COMPLETED state (concurrent transition or stale attempt)", taskID)
 		}
 
 		if err := insertTaskEvent(tx, taskID, "result_accepted", supervisorID, map[string]any{
@@ -1089,42 +1102,72 @@ func (s *Store) AcceptResult(ctx context.Context, taskID string, supervisorID st
 // ClaimDelivery atomically enforces an exactly-one delivery fence for taskID
 // across concurrent F0 coordinators sharing a SQLite WAL control-plane DB (#942).
 func (s *Store) ClaimDelivery(ctx context.Context, taskID, actor, headOID string) error {
+	return withBusyRetry(func() error { return s.PublishDelivery(ctx, taskID, actor, headOID, "", nil, nil) })
+}
+
+// PublishDelivery keeps the fence and event uncommitted until publication.
+// Never automatically retry a callback with filesystem side effects.
+func (s *Store) PublishDelivery(ctx context.Context, taskID, actor, headOID, publication string, expected *Task, publish func() error) error {
 	if strings.TrimSpace(taskID) == "" {
 		return errors.New("claim delivery: empty task_id")
 	}
 	if strings.TrimSpace(actor) == "" {
 		actor = "f0-supervisor"
 	}
-	return withBusyRetry(func() error {
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, taskDeliveriesEnsureDDL); err != nil {
+		return fmt.Errorf("ensure task_deliveries schema: %w", err)
+	}
+
+	now := float64(s.clock().UnixNano()) / 1e9
+	res, err := tx.ExecContext(ctx,
+		`INSERT OR IGNORE INTO task_deliveries (task_id, actor, head_oid, delivered_at) VALUES (?, ?, ?, ?)`,
+		taskID, actor, headOID, now)
+	if err != nil {
+		return err
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		return fmt.Errorf("%w: task %s already delivered", ErrTaskAlreadyDelivered, taskID)
+	}
+
+	if err := insertTaskEvent(tx, taskID, "result_delivered", actor, map[string]any{
+		"head_oid": headOID, "publication": publication,
+	}, now); err != nil {
+		return err
+	}
+
+	if expected != nil {
+		var same bool
+		if err := tx.QueryRowContext(ctx, `SELECT state=? AND attempts=? AND coalesce(result_json,'')=? FROM tasks WHERE task_id=?`, expected.State, expected.Attempts, string(expected.Result), taskID).Scan(&same); err != nil {
 			return err
 		}
-		defer tx.Rollback()
-
-		if _, err := tx.ExecContext(ctx, taskDeliveriesEnsureDDL); err != nil {
-			return fmt.Errorf("ensure task_deliveries schema: %w", err)
+		if !same {
+			return fmt.Errorf("refused delivery of stale attempt for %s", taskID)
 		}
-
-		now := float64(s.clock().UnixNano()) / 1e9
-		res, err := tx.ExecContext(ctx,
-			`INSERT OR IGNORE INTO task_deliveries (task_id, actor, head_oid, delivered_at) VALUES (?, ?, ?, ?)`,
-			taskID, actor, headOID, now)
-		if err != nil {
+	}
+	if publish != nil {
+		if err := publish(); err != nil {
 			return err
 		}
-		if affected, _ := res.RowsAffected(); affected == 0 {
-			return fmt.Errorf("%w: task %s already delivered", ErrTaskAlreadyDelivered, taskID)
-		}
+	}
+	return tx.Commit()
+}
 
-		if err := insertTaskEvent(tx, taskID, "result_delivered", actor, map[string]any{
-			"head_oid": headOID,
-		}, now); err != nil {
-			return err
-		}
-
-		return tx.Commit()
-	})
+// DeliveryCommitted distinguishes a crashed publication from a committed one.
+func (s *Store) DeliveryCommitted(ctx context.Context, id, publication string) (bool, error) {
+	if _, err := s.db.ExecContext(ctx, taskDeliveriesEnsureDDL); err != nil {
+		return false, err
+	}
+	var ok bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_deliveries WHERE task_id=?
+   AND (?='' OR EXISTS(SELECT 1 FROM task_events WHERE task_id=? AND event_type='result_delivered'
+    AND json_extract(details_json,'$.publication')=?)))`, id, publication, id, publication).Scan(&ok)
+	return ok, err
 }
 
 // ReleaseDeliveryClaim rolls back a delivery fence claim when pre-rename staging
@@ -1331,11 +1374,16 @@ func (s *Store) AddErrorCall(ctx context.Context, taskID string, record ErrorCal
 		}
 
 		now := float64(s.clock().UnixNano()) / 1e9
-		_, err = tx.ExecContext(ctx,
-			`UPDATE tasks SET error_call_history = ?, updated_at = ? WHERE task_id = ?`,
-			string(historyJSON), now, taskID)
+		where, args := fence(ctx)
+		res, err := tx.ExecContext(ctx,
+			`UPDATE tasks SET error_call_history = ?, updated_at = ? WHERE task_id = ?`+where,
+			append([]any{string(historyJSON), now, taskID}, args...)...)
 		if err != nil {
 			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || (n == 0 && where != "") {
+			_ = tx.Rollback()
+			return errors.Join(err, s.refusedWrite(ctx, taskID, "the error record"))
 		}
 		return tx.Commit()
 	})
@@ -1350,10 +1398,17 @@ func (s *Store) ValidateResult(ctx context.Context, taskID string, validation Re
 			return err
 		}
 		now := float64(s.clock().UnixNano()) / 1e9
-		_, err = s.db.ExecContext(ctx,
-			`UPDATE tasks SET result_validation = ?, updated_at = ? WHERE task_id = ?`,
-			string(validationJSON), now, taskID)
-		return err
+		where, args := fence(ctx)
+		res, err := s.db.ExecContext(ctx,
+			`UPDATE tasks SET result_validation = ?, updated_at = ? WHERE task_id = ?`+where,
+			append([]any{string(validationJSON), now, taskID}, args...)...)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || (n == 0 && where != "") {
+			return errors.Join(err, s.refusedWrite(ctx, taskID, "the result verdict"))
+		}
+		return nil
 	})
 }
 
@@ -1366,10 +1421,17 @@ func (s *Store) ValidateContract(ctx context.Context, taskID string, validation 
 			return err
 		}
 		now := float64(s.clock().UnixNano()) / 1e9
-		_, err = s.db.ExecContext(ctx,
-			`UPDATE tasks SET contract_validation = ?, updated_at = ? WHERE task_id = ?`,
-			string(validationJSON), now, taskID)
-		return err
+		where, args := fence(ctx)
+		res, err := s.db.ExecContext(ctx,
+			`UPDATE tasks SET contract_validation = ?, updated_at = ? WHERE task_id = ?`+where,
+			append([]any{string(validationJSON), now, taskID}, args...)...)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || (n == 0 && where != "") {
+			return errors.Join(err, s.refusedWrite(ctx, taskID, "the contract verdict"))
+		}
+		return nil
 	})
 }
 

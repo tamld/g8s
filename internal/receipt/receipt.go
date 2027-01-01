@@ -92,9 +92,12 @@ func (e *NotFoundError) Error() string {
 
 // AlreadyConsumedError reports that a receipt was validated once and can
 // never validate again (single-use guarantee).
-type AlreadyConsumedError struct{ ReceiptID string }
+type AlreadyConsumedError struct{ ReceiptID, ConsumerTaskID string }
 
 func (e *AlreadyConsumedError) Error() string {
+	if e.ConsumerTaskID != "" {
+		return fmt.Sprintf("write receipt already consumed: %s (by task %s)", e.ReceiptID, e.ConsumerTaskID)
+	}
 	return fmt.Sprintf("write receipt already consumed: %s", e.ReceiptID)
 }
 
@@ -1042,7 +1045,7 @@ func (m *Manager) ValidateAndConsume(receiptID string, consumerTaskID string) (*
 		return nil, err
 	}
 	if consumed == 1 {
-		return nil, &AlreadyConsumedError{ReceiptID: receiptID}
+		return nil, &AlreadyConsumedError{ReceiptID: receiptID, ConsumerTaskID: storedTask.String}
 	}
 
 	now := m.clock()
@@ -1285,6 +1288,16 @@ func (m *Manager) ListReceipts(taskID string, since time.Time, verdict string) (
 // without consuming it. NULL supervisor metadata columns are tolerated
 // and treated as absent (SupervisorMeta is nil).
 func (m *Manager) VerifyReceipt(receiptID string) (*WriteReceipt, error) {
+	return m.verifyReceipt(receiptID, "")
+}
+
+// DeliveryReceipt permits overnight harvest only by the original consumer.
+// A claim's separate lease must still be live.
+func (m *Manager) DeliveryReceipt(receiptID, taskID string) (*WriteReceipt, error) {
+	return m.verifyReceipt(receiptID, taskID)
+}
+
+func (m *Manager) verifyReceipt(receiptID, deliveryTask string) (*WriteReceipt, error) {
 	if receiptID == "" {
 		return nil, &NotFoundError{ReceiptID: receiptID}
 	}
@@ -1339,7 +1352,11 @@ func (m *Manager) VerifyReceipt(receiptID string) (*WriteReceipt, error) {
 
 	now := m.clock()
 	expiry := unixToTime(expiresAt)
-	if now.After(expiry) {
+	owner := consumed == 1 && deliveryTask != "" && storedTask.Valid && storedTask.String == deliveryTask
+	if deliveryTask != "" && consumed != 0 && !owner {
+		return nil, &AlreadyConsumedError{ReceiptID: receiptID}
+	}
+	if now.After(expiry) && !owner {
 		return nil, &ExpiredError{ReceiptID: receiptID, Elapsed: now.Sub(expiry)}
 	}
 

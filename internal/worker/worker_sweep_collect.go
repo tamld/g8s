@@ -50,10 +50,13 @@ func GetInstanceID() string {
 // worker that exits while its same-group grandchildren keep running leaves
 // silent orphans. Survivors get SIGKILL (best-effort) and an
 // `orphan_killed` trace event. The kill here targets the live Child handle
-// itself, so it is inherently identity-correct; the attempt's child.pid and
-// child.run.json identity record are retired either way, so a completed
-// attempt can never be mistaken for a crashed predecessor's stale record by
-// reapOrphans (#980). Windows containment lands in #415 PR-2 (Job Objects).
+// itself, so it is inherently identity-correct: killing by group number is
+// safe because the number stays taken while the group has a member, so a
+// mix-up needs the last member to end and the whole id range to be used up
+// between two lines. The attempt's child.pid and child.run.json identity
+// record are retired either way, so a completed attempt can never be mistaken
+// for a crashed predecessor's stale record by reapOrphans (#980). Windows
+// containment lands in #415 PR-2 (Job Objects).
 // Layer 2 (#439): If a marker is provided, candidate processes outside the
 // process group (e.g. grandchildren that escaped via setsid) are swept.
 func (s *Supervisor) sweepAttemptGroup(child Child, taskID string, marker ...string) {
@@ -272,8 +275,16 @@ func hasRunMarker(pid int, marker string) bool {
 	return false
 }
 
+// findProcess is the process lookup used before the marker check; tests
+// replace it to observe the order. It is os.FindProcess otherwise.
+var findProcess = os.FindProcess
+
 // sweepCandidatePIDs examines candidate PIDs up to maxPIDs within the budget,
-// killing any process where check(pid, marker) returns true.
+// killing any process where check(pid, marker) returns true. The process is
+// looked up before the marker check and killed through that handle: on Linux
+// the handle is a pidfd, so a pid number reused after the check cannot be
+// hit. macOS has no such handle, so a reused number can still be signaled
+// there.
 func (s *Supervisor) sweepCandidatePIDs(
 	candidates []int,
 	taskID, marker string,
@@ -300,14 +311,19 @@ func (s *Supervisor) sweepCandidatePIDs(
 			break
 		}
 		examined++
-		if check(pid, marker) {
-			if proc, err := os.FindProcess(pid); err == nil {
+		proc, _ := findProcess(pid)
+		matched := check(pid, marker)
+		if matched {
+			if proc != nil {
 				_ = proc.Kill()
 			}
 			if s != nil {
 				s.ingestTrace(telemetry.TraceEventOrphanKilled, taskID, nil, fmt.Sprintf("layer=2: setsid survivor killed after attempt end (instance=%s)", GetInstanceID()))
 			}
 			killed++
+		}
+		if proc != nil {
+			_ = proc.Release()
 		}
 	}
 	return killed, examined
@@ -426,6 +442,7 @@ func (s *Supervisor) collect(
 
 	switch {
 	case reason == "lease_lost" || strings.HasPrefix(reason, "lease_lost"):
+		fmt.Fprintf(os.Stderr, "[warn] worker: gave up task %s, its result is not stored: %s\n", taskID, reason)
 		return s.snapshot(ctx, taskID, runDir, promptPath)
 	case reason == "cancelled":
 		env := outcomeEnvelope(false, "cancelled", stdoutText, stderrText)

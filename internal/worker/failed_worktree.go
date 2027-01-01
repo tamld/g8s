@@ -47,7 +47,7 @@ func releaseFailedWorktree(taskDir, dir string, release func(bool)) {
 	if statusErr != nil {
 		fmt.Fprintf(os.Stderr, "[warn] worker: %v; preserving %s for inspection\n", statusErr, dir)
 	}
-	if err := os.WriteFile(filepath.Join(taskDir, failedWorktreeMarker), []byte(dir), 0o600); err != nil {
+	if err := publishFile(filepath.Join(taskDir, failedWorktreeMarker), []byte(dir)); err != nil {
 		fmt.Fprintf(os.Stderr, "[warn] worker: E_FAILED_WORKTREE_MARKER: %v (worktree retained at %s)\n", err, dir)
 	}
 	fmt.Fprintf(os.Stderr, "[warn] worker: worktree %s preserved (uncommitted deliverables) [failed attempt; marker %s]\n", dir, filepath.Join(taskDir, failedWorktreeMarker))
@@ -74,6 +74,19 @@ func cleanupFailedWorktree(taskDir string) error {
 		return fmt.Errorf("E_FAILED_WORKTREE_MARKER: %w", err)
 	}
 	dir := string(raw)
+	if strings.TrimSpace(dir) == "" {
+		return fmt.Errorf("E_FAILED_WORKTREE_MARKER: empty worktree path in %s", marker)
+	}
+	if _, statErr := os.Stat(dir); errors.Is(statErr, os.ErrNotExist) {
+		// A previous cleanup removed the folder and died before the marker:
+		// drop the marker so later attempts can run, but say that git may
+		// still hold the branch of the removed worktree.
+		if rmErr := os.Remove(marker); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			return fmt.Errorf("E_FAILED_WORKTREE_MARKER: %w", rmErr)
+		}
+		fmt.Fprintf(os.Stderr, "[warn] worker: failed worktree folder %s no longer exists; the branch of that worktree may be left over in git; removed marker %s\n", dir, marker)
+		return nil
+	}
 	common, err := worktreeGit(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return err

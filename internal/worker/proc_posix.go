@@ -44,9 +44,24 @@ func spawnJobHandle(cmd *exec.Cmd) (uintptr, error) {
 // closeJobHandle is a POSIX stub — nothing to close.
 func closeJobHandle(h uintptr) {}
 
+// openProcessHandle is a POSIX stub: process groups, not process handles,
+// contain the child.
+func openProcessHandle(pid int) (uintptr, error) { return 0, nil }
+
+// closeProcessHandle is a POSIX stub — nothing to close.
+func closeProcessHandle(h uintptr) {}
+
+// processHandleValid reports false: POSIX has no held child handle. Only
+// tests call it.
+func processHandleValid(h uintptr) bool { return false }
+
 // closeJob is a POSIX no-op on the handle (nothing to close — process-
 // group containment applies), kept in parity with the Windows path so the
 // shared Terminate/collect call sites stay branch-free.
 func (c *processChild) closeJob() {
-	c.jobClose.Do(func() { closeJobHandle(0) })
+	c.jobClose.Do(func() {
+		closeJobHandle(0)
+		closeProcessHandle(c.pidHandle)
+		c.pidHandle = 0
+	})
 }
