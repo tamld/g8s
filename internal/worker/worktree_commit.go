@@ -101,7 +101,11 @@ func (s *Supervisor) sweepGitCommitRequests(worktreeDir, taskID string, req task
 			worktreeDir, gitCommitSweepLockName, gitCommitSweepLockWait, err)
 		return
 	}
-	defer lock.Release()
+	defer func() {
+		if err := lock.Release(); err != nil {
+			fmt.Fprintf(os.Stderr, "[warn] worker: release commit lock: %v\n", err)
+		}
+	}()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return

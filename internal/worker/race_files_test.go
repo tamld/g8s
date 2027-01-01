@@ -116,7 +116,11 @@ func TestRaceCommitSweepSkipsWhenLockIsBusy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lock.Release()
+	t.Cleanup(func() {
+		if err := lock.Release(); err != nil {
+			t.Errorf("release lock: %v", err)
+		}
+	})
 	origWait := gitCommitSweepLockWait
 	gitCommitSweepLockWait = 20 * time.Millisecond
 	t.Cleanup(func() { gitCommitSweepLockWait = origWait })

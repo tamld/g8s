@@ -778,7 +778,11 @@ func (s *Store) appendTaskSignal(taskID, from, to string, ts time.Time) {
 		// The database holds the truth. Append without rotating.
 		fmt.Fprintf(os.Stderr, "[warn] controlplane: signals lock: %v, appending without rotation\n", err)
 	} else {
-		defer lock.Release()
+		defer func() {
+			if err := lock.Release(); err != nil {
+				fmt.Fprintf(os.Stderr, "[warn] controlplane: release signals lock: %v\n", err)
+			}
+		}()
 		if fi, err := os.Stat(s.signalPath); err == nil && maxSignalFileBytes > 0 && fi.Size() > maxSignalFileBytes {
 			signalPoint()
 			if err := os.Rename(s.signalPath, s.signalPath+".1"); err != nil {

@@ -232,7 +232,11 @@ func (s *Supervisor) ExportReceiptDetailed(ctx context.Context, taskID, runDir s
 	if s.evidenceDir != "" && os.MkdirAll(s.evidenceDir, 0o700) == nil {
 		var lock *lockfile.Lock
 		if lock, lockErr = lockfile.WaitLock(filepath.Join(s.evidenceDir, "export.lock"), 10*time.Second); lockErr == nil {
-			defer lock.Release()
+			defer func() {
+				if err := lock.Release(); err != nil {
+					fmt.Fprintf(os.Stderr, "[warn] worker: release export lock: %v\n", err)
+				}
+			}()
 		}
 	}
 
