@@ -9,11 +9,8 @@ package worker
 //        contract), and the deadline timer must be released on early exit.
 
 import (
-	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
-	"strings"
 	"testing"
 	"time"
 )
@@ -31,7 +28,7 @@ func TestSpawnTimeoutKillsProcessGroup(t *testing.T) {
 		Argv:    []string{"/bin/sh", "-c", `sleep 30 & echo $! > "` + grandPIDFile + `"; wait`},
 		Dir:     dir,
 		RunDir:  dir,
-		Timeout: 400 * time.Millisecond,
+		Timeout: 2 * time.Second,
 	})
 	if err != nil {
 		t.Fatalf("spawn: %v", err)
@@ -41,21 +38,10 @@ func TestSpawnTimeoutKillsProcessGroup(t *testing.T) {
 		<-child.Done()
 	})
 
-	var grandPID int
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		data, rerr := os.ReadFile(grandPIDFile)
-		if rerr == nil {
-			grandPID, _ = strconv.Atoi(strings.TrimSpace(string(data)))
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("grandchild pid file never appeared: %v", rerr)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if grandPID <= 0 {
-		t.Fatalf("invalid grandchild pid %d", grandPID)
+	// The shell creates the file before it writes the number.
+	grandPID := readPID(t, grandPIDFile)
+	if !isPIDAlive(grandPID) {
+		t.Fatalf("grandchild %d is gone before the deadline, the test would prove nothing", grandPID)
 	}
 
 	select {
@@ -64,14 +50,10 @@ func TestSpawnTimeoutKillsProcessGroup(t *testing.T) {
 		t.Fatal("child did not exit after spawn deadline")
 	}
 
-	// The grandchild must be dead too: the deadline kill is a group kill.
-	// groupAlive is the #980 cross-platform group probe (EPERM counts as
-	// alive; Windows returns false — the test skips there anyway).
-	deadline = time.Now().Add(3 * time.Second)
-	for {
-		if !groupAlive(grandPID) {
-			return
-		}
+	// Ask for the process itself: the grandchild leads no group, so a question
+	// for its group always answers "gone".
+	deadline := time.Now().Add(3 * time.Second)
+	for isPIDAlive(grandPID) {
 		if time.Now().After(deadline) {
 			t.Fatalf("grandchild pid %d survived the spawn deadline: the ctx kill targets the direct child only (A-13)", grandPID)
 		}
