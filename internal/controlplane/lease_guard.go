@@ -12,8 +12,10 @@ import (
 // starts. Its writes name the lease or the attempt, and the database refuses
 // them in the same statement that would write.
 
-type leaseKey struct{}
-type attemptKey struct{}
+type (
+	leaseKey   struct{}
+	attemptKey struct{}
+)
 
 type heldLease struct{ owner, token string }
 
