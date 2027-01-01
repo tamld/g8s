@@ -12,7 +12,7 @@ Every official release publishes a canonical `checksums.txt` file containing cry
 
 ```sh
 # 1. Download an archive and the checksum file. Pick yours from the releases page.
-VERSION=0.29.1
+VERSION=0.29.2
 curl -LO "https://github.com/tamld/g8s/releases/download/v${VERSION}/g8s_${VERSION}_linux_amd64.tar.gz"
 curl -LO "https://github.com/tamld/g8s/releases/download/v${VERSION}/checksums.txt"
 
@@ -26,7 +26,7 @@ shasum -a 256 --ignore-missing -c checksums.txt
 
 ### Expected Output
 ```text
-g8s_0.29.1_linux_amd64.tar.gz: OK
+g8s_0.29.2_linux_amd64.tar.gz: OK
 ```
 
 ---
