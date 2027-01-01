@@ -186,9 +186,10 @@ jobs:
               fi
               # CSP probe: third-party font/CDN allowances must be absent (self-hosted only)
               _csp_font=$(printf '\x66\x6f\x6e\x74\x73\x2e\x67\x6f\x6f\x67\x6c\x65\x61\x70\x69\x73\x2e\x63\x6f\x6d')
-              curl -sI https://g8s.flowaxon.com/ | grep -q "$_csp_font" && { echo "::error::CSP still allows external font stylesheet host"; exit 1; }
+              curl -sI -o /tmp/smoke-headers.txt https://g8s.flowaxon.com/
+              grep -q "$_csp_font" /tmp/smoke-headers.txt && { echo "::error::CSP still allows external font stylesheet host"; exit 1; }
               _csp_cdn=$(printf '\x63\x64\x6e\x2e\x6a\x73\x64\x65\x6c\x69\x76\x72\x2e\x6e\x65\x74')
-              curl -sI https://g8s.flowaxon.com/ | grep -q "$_csp_cdn" && { echo "::error::CSP still allows external script CDN host"; exit 1; }
+              grep -q "$_csp_cdn" /tmp/smoke-headers.txt && { echo "::error::CSP still allows external script CDN host"; exit 1; }
               FONT_BYTES=$(curl -sL -o /tmp/smoke-font.woff2 -w '%{size_download}' https://g8s.flowaxon.com/assets/fonts/figtree-latin.woff2 || echo 0)
               FONT_CODE=$(curl -sL -o /tmp/smoke-font.woff2 -w '%{http_code}' https://g8s.flowaxon.com/assets/fonts/figtree-latin.woff2 || echo 000)
               [ "$FONT_CODE" = "200" ] && [ "${FONT_BYTES}" -gt 15000 ] || { echo "::error::figtree-latin.woff2 smoke FAILED: code=${FONT_CODE} size=${FONT_BYTES}"; exit 1; }
@@ -196,7 +197,8 @@ jobs:
               THREE_CODE=$(curl -sL -o /tmp/smoke-three.js -w '%{http_code}' https://g8s.flowaxon.com/assets/vendor/three.module.js || echo 000)
               [ "$THREE_CODE" = "200" ] && [ "${THREE_BYTES}" -gt 1000000 ] || { echo "::error::three.module.js smoke FAILED: code=${THREE_CODE} size=${THREE_BYTES}"; exit 1; }
               # A missing script would come back as the index page with code 200.
-              curl -s https://g8s.flowaxon.com/assets/story.js | grep -q "three.module.js" || { echo "::error::story.js smoke FAILED"; exit 1; }
+              curl -s -o /tmp/smoke-story.js https://g8s.flowaxon.com/assets/story.js
+              grep -q "three.module.js" /tmp/smoke-story.js || { echo "::error::story.js smoke FAILED"; exit 1; }
               for f in favicon.ico:image/ favicon.svg:image/svg apple-touch-icon.png:image/png assets/og.png:image/png; do
                 TYPE=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "https://g8s.flowaxon.com/${f%%:*}")
                 [[ "$TYPE" == "200 ${f#*:}"* ]] || { echo "::error::${f%%:*} smoke FAILED: ${TYPE}"; exit 1; }
