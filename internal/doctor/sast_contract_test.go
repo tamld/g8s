@@ -3,6 +3,7 @@ package doctor
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -96,5 +97,26 @@ func TestSASTTriadConfigContract(t *testing.T) {
 	}
 	if !strings.Contains(string(lanesBytes), "sast-triad") {
 		t.Errorf(".g8s/lane-bundles.yml Lane S is missing 'sast-triad' gate")
+	}
+}
+
+// TestWorkflowsDoNotSearchACurlPipe: grep -q stops at the first hit, curl then ends with 23 on a slow
+// line, and pipefail reports a healthy page as broken. It rolled the site back on 2027-01-01.
+func TestWorkflowsDoNotSearchACurlPipe(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(repoRootFromTest(t), ".github", "workflows", "*.yml"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no workflow found: %v", err)
+	}
+	pipe := regexp.MustCompile(`curl [^|\n]*\|\s*grep -\w*q`)
+	for _, file := range files {
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(text), "\n") {
+			if pipe.MatchString(line) {
+				t.Errorf("%s:%d: save the answer of curl to a file, then search the file", filepath.Base(file), i+1)
+			}
+		}
 	}
 }

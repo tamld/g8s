@@ -7,7 +7,7 @@
   "go_version": "1.26.12",
   "latest_release": {
     "tag": "v0.29.1",
-    "commit": "see-g8s-version-ldflags",
+    "commit": "a5cc976",
     "date": "2027-01-01"
   },
   "license": "MIT",
