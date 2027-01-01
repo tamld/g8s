@@ -54,6 +54,7 @@ g8s submit --idempotency-key <key> --prompt "..." \
   --allow-workspace-write --permission workspace_write --receipt-id "$RID" \
   --provider opencode --model 9router/deep-coding --scope-root <repo> --add-dir <repo> --skip-permissions
 g8s worker --once --allow-workspace-write --provider opencode
+g8s verify --task <task-id>   # deliver takes accepted tasks only
 g8s deliver <task-id> --prune-worktree
 ```
 

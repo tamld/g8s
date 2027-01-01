@@ -184,33 +184,46 @@ g8s resume 3d6f4520-21a4-4f4a-9cbb-9d7fb2389d31 \
 ---
 
 ### 5a. `g8s deliver <task-id>`
-Applies changes from an isolated worktree deliverable produced by a completed task to the current working checkout. Delivery enforces strict write receipt capability delegation and atomic per-file application.
+Applies the changes of an accepted task from its worktree to the current checkout. All files land, or none.
 
 ```sh
-# Apply deliverable from completed task to current checkout
-g8s deliver 3d6f4520-21a4-4f4a-9cbb-9d7fb2389d31
+# The task must be accepted first
+g8s verify --task 3d6f4520-21a4-4f4a-9cbb-9d7fb2389d31
 
-# Validate changes and verify receipt scope without copying
+# Show what would be applied, change nothing
 g8s deliver 3d6f4520-21a4-4f4a-9cbb-9d7fb2389d31 --dry-run
+
+# Apply it, then remove the worktree of the task
+g8s deliver 3d6f4520-21a4-4f4a-9cbb-9d7fb2389d31 --prune-worktree
 ```
 
-#### Flags:
-| Flag | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `--task-id` | `string` | `""` | Task ID to deliver (can be specified as a positional argument). |
-| `--dry-run` | `bool` | `false` | Perform validation and list files without copying changes. |
+#### Flags
+| Flag | Description |
+| :--- | :--- |
+| `--task`, `--task-id` | The task, instead of the positional argument. |
+| `--dry-run` | Validate and list the files, copy nothing. |
+| `--prune-worktree` | Afterwards remove the worktree recorded for the accepted task and its branch `wt/<task-id>`. |
+| `--worktree` | Directory of a preserved worktree, when the task has no recorded one. |
+| `--receipt`, `--receipt-id` | Another receipt, for a preserved worktree. |
+| `--expected-head-oid` | Refuse with `STALE_HEAD` unless the checkout is at this commit. |
+| `--allow-unverified-override` | Deliver a task that was not accepted. Needs `--override-reason`. |
+| `--override-reason` | The reason, kept in the record. |
+| `--s0-request`, `--s0-approval`, `--s0-pubkey` | Human approval for trusted files, see [S0 custody](../security/s0-custody-runbook.md). |
 
-#### Receipt Gate Semantics:
-- **Capability Enforcement**: The task's request payload must contain a valid `receipt_id`. Delivery fails with `E_DENIED` if missing or invalid.
-- **Path Scope Verification**: All candidate files in the deliverable worktree are validated against the receipt's `allowed_paths` glob list before applying any changes.
-- **Zero-Partial Guarantee**: If even one modified path falls outside `allowed_paths`, delivery is completely refused and no files in the workspace are modified.
+#### What is checked
+- **Scope.** Every changed file must match `allowed_paths` of the receipt. One file outside refuses the whole delivery with `E_DENIED`.
+- **The moment of the write.** The receipt, the claim, HEAD and the attempt are checked again when the files are written, not only at the start. HEAD cannot move during the write.
+- **Your files.** A file that has uncommitted changes, or that exists without being tracked, is never overwritten. The delivery is refused.
+- **Once.** A task is delivered one time. A second call is refused.
 
-#### File Application & Skipped Behavior:
-- **Atomic Apply**: Each file is written to a temporary file (`.g8s-deliver-*`) in the destination directory and atomically renamed (`os.Rename`) to its final destination. If a mid-loop failure occurs (e.g. read-only directory), all pending temporary files are removed and landed files are reported.
-- **Symlink Refusal**: `os.Lstat` checks destination paths in the checkout. If a destination exists and is a symlink, it is skipped with a warning to prevent writing through symlinks.
-- **Git Porcelain Status Handling**:
-  - **Applied**: `??` (untracked file), `M` (modified), `A` (added).
-  - **Skipped with Warning**: `R` (renamed), `D` (deleted), `C` (copied), `T` (typechange), `U` (unmerged conflict). Copy-apply in v1 does not model deletions, renames, copies, typechanges, or unresolved conflicts.
+#### After a crash
+A plan is stored in the Git directory of the checkout before the first file moves. When a delivery was interrupted, the next `g8s deliver` there restores the old files, or keeps the new ones when the delivery was already recorded. It reports `recovered interrupted delivery`. If somebody edited one of the files meanwhile, that edit stays and the message names where the original is kept. Until then `g8s verify` refuses to read this checkout.
+
+#### Good to know
+- The Git directory and the checkout must be on one drive that supports hard links. Otherwise the delivery is refused before the receipt is used.
+- New, changed, renamed and deleted files are delivered. A destination that is a symlink is skipped with a warning.
+- `--prune-worktree` keeps the worktree, with a warning, when it holds skipped, ignored or newly edited files.
+- One command at a time works in a checkout. `g8s deliver` refuses while another one runs, `g8s verify` waits up to two minutes.
 
 ---
 
