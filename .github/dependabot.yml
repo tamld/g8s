@@ -35,3 +35,18 @@ updates:
     labels:
       - "debt"
       - "documentation"
+
+  # The reel is only built by hand, so nobody notices when its packages age.
+  - package-ecosystem: "npm"
+    directory: "/sites/home/reel"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Etc/UTC"
+    open-pull-requests-limit: 2
+    groups:
+      reel:
+        patterns: ["*"]
+    labels:
+      - "debt"
