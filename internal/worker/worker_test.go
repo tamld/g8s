@@ -345,7 +345,7 @@ func TestWorkerRunOnceRecordsModelOutcome(t *testing.T) {
 	}
 }
 
-func TestRunOnceCancelWhileRunningTerminatesAndMarksCancelled(t *testing.T) {
+func TestRunOnceCancelDuringSpawnTerminatesTheChild(t *testing.T) {
 	env := newWorkerEnv(t, nil)
 	task := submitTask(t, env, "cancel-1", 3, nil)
 	hang := newHangChild()
@@ -358,8 +358,11 @@ func TestRunOnceCancelWhileRunningTerminatesAndMarksCancelled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}
-	if final.State != controlplane.StateCancelled {
-		t.Fatalf("state = %q, want CANCELLED", final.State)
+	// The task is RUNNING before the provider starts, so a cancel during the
+	// spawn is a cancel of a running task (#771): it ends the child and leaves
+	// the mark, CANCELLED follows with the second CancelTask.
+	if final.State != controlplane.StateWorkerCompleted || !final.CancelRequested {
+		t.Fatalf("state = %q, cancel_requested = %v, want WORKER_COMPLETED and true", final.State, final.CancelRequested)
 	}
 	if hang.terminated.Load() == 0 {
 		t.Fatal("cancel must terminate the child process group")
@@ -839,6 +842,10 @@ func TestReapOrphansRemovesStaleCoordinationFiles(t *testing.T) {
 	orphanPID := filepath.Join(stale, "child.pid")
 	if err := os.WriteFile(orphanPID, []byte("999999"), 0o600); err != nil {
 		t.Fatalf("write pid: %v", err)
+	}
+	old := time.Now().Add(-2 * time.Minute)
+	if err := os.Chtimes(orphanPID, old, old); err != nil {
+		t.Fatalf("age pid file: %v", err)
 	}
 	env.sup.reapOrphans()
 	if _, err := os.Stat(orphanPID); !os.IsNotExist(err) {

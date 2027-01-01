@@ -39,6 +39,26 @@ func (s *Store) ActiveClaim(ctx context.Context, taskID, nodeID, incarnation str
 	return s.liveClaim(ctx, req, nil)
 }
 
+// WithActiveClaim holds the ledger's immediate transaction against takeover
+// through a bounded publication. The callback must enforce the deadline at
+// its own write and must not call back into the mesh.
+func (s *Store) WithActiveClaim(ctx context.Context, expected Claim, publish func(int64) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var c Claim
+	rev, err := readClaimTx(ctx, tx, claimReleaseRequest{TaskID: expected.TaskID, NodeID: expected.NodeID, Incarnation: expected.Incarnation}, &c)
+	if err == nil {
+		err = checkLiveClaim(c, expected.NodeID, expected.Incarnation, &expected, rev, s.now().Unix())
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrClaimFenceStale, err)
+	}
+	return publish(min(c.ExpiresAt, expected.ExpiresAt))
+}
+
 // RenewClaim extends only the live claim matching the heartbeat's binding.
 func (s *Store) RenewClaim(ctx context.Context, c Claim) (*Claim, error) {
 	req := claimRenewRequest{
@@ -52,21 +72,8 @@ func (s *Store) RenewClaim(ctx context.Context, c Claim) (*Claim, error) {
 func (s *Store) liveClaim(ctx context.Context, req claimRenewRequest, expected *Claim) (*Claim, error) {
 	var c Claim
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
-		if err := actorTx(ctx, tx, req.NodeID, req.Incarnation); err != nil {
-			return err
-		}
-		var paths string
-		var revision int64
-		err := tx.QueryRowContext(ctx, `SELECT task_id,node_id,incarnation,resource,paths,context_revision,expires_at,state,revision
-			FROM claims CROSS JOIN meta WHERE task_id=? AND meta.id=1`, req.TaskID).
-			Scan(&c.TaskID, &c.NodeID, &c.Incarnation, &c.Resource, &paths, &c.ContextRevision, &c.ExpiresAt, &c.State, &revision)
-		if errors.Is(err, sql.ErrNoRows) {
-			return errors.New("no claim for task_id")
-		}
+		revision, err := readClaimTx(ctx, tx, req.claimReleaseRequest, &c)
 		if err != nil {
-			return err
-		}
-		if err := json.Unmarshal([]byte(paths), &c.Paths); err != nil {
 			return err
 		}
 		now := s.now().Unix()
@@ -79,6 +86,24 @@ func (s *Store) liveClaim(ctx context.Context, req claimRenewRequest, expected *
 		return nil, fmt.Errorf("%w: %v", ErrClaimFenceStale, err)
 	}
 	return &c, nil
+}
+
+func readClaimTx(ctx context.Context, tx *sql.Tx, req claimReleaseRequest, c *Claim) (int64, error) {
+	if err := actorTx(ctx, tx, req.NodeID, req.Incarnation); err != nil {
+		return 0, err
+	}
+	var paths string
+	var revision int64
+	err := tx.QueryRowContext(ctx, `SELECT task_id,node_id,incarnation,resource,paths,context_revision,expires_at,state,revision
+		FROM claims CROSS JOIN meta WHERE task_id=? AND meta.id=1`, req.TaskID).
+		Scan(&c.TaskID, &c.NodeID, &c.Incarnation, &c.Resource, &paths, &c.ContextRevision, &c.ExpiresAt, &c.State, &revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, errors.New("no claim for task_id")
+	}
+	if err != nil {
+		return 0, err
+	}
+	return revision, json.Unmarshal([]byte(paths), &c.Paths)
 }
 
 func checkLiveClaim(c Claim, nodeID, incarnation string, expected *Claim, revision, now int64) error {

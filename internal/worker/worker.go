@@ -462,22 +462,67 @@ type workerResult struct {
 // DoS guard; larger files are a schema violation, not a parse target.
 const maxResultFileBytes = 8 << 20
 
-// readResultFile reads the worker's result file exactly once (single-read
-// TOCTOU fix, #383 review): the same bytes feed result parsing and schema
-// validation, so a compromised worker cannot swap the file between reads.
+// resultFileReadPoint pauses between the size check and the read of a result
+// file. Only tests set it, to grow the file while it is being read.
+var resultFileReadPoint = func() {}
+
+const (
+	resultFileReadAttempts = 3
+	resultFileRetryWait    = 50 * time.Millisecond
+)
+
+// readResultFile reads the worker's result file from one handle: the same
+// open file feeds result parsing and schema validation, so a compromised
+// worker cannot swap the file between reads. At most maxResultFileBytes+1
+// bytes are read; more is oversize. A file whose size before, bytes read and
+// size after differ is read again up to resultFileReadAttempts times, then
+// treated as unreadable with a warning.
 func readResultFile(path string) (raw []byte, oversize bool) {
-	fi, err := os.Stat(path)
+	for attempt := 0; attempt < resultFileReadAttempts; attempt++ {
+		if attempt > 0 {
+			time.Sleep(resultFileRetryWait)
+		}
+		raw, oversize, stable, ok := readResultFileOnce(path)
+		if !ok {
+			return nil, false
+		}
+		if stable {
+			return raw, oversize
+		}
+	}
+	fmt.Fprintf(os.Stderr, "[warn] worker: result file %s changed length while it was read %d times; treated as unreadable\n", path, resultFileReadAttempts)
+	return nil, false
+}
+
+func readResultFileOnce(path string) (raw []byte, oversize, stable, ok bool) {
+	f, err := os.Open(path)
 	if err != nil {
-		return nil, false
+		return nil, false, false, false
 	}
-	if fi.Size() > maxResultFileBytes {
-		return nil, true
-	}
-	raw, err = os.ReadFile(path)
+	defer f.Close()
+	before, err := f.Stat()
 	if err != nil {
-		return nil, false
+		return nil, false, false, false
 	}
-	return raw, false
+	resultFileReadPoint()
+	data, err := io.ReadAll(io.LimitReader(f, maxResultFileBytes+1))
+	if err != nil {
+		return nil, false, false, false
+	}
+	after, err := f.Stat()
+	if err != nil {
+		return nil, false, false, false
+	}
+	if before.Size() != after.Size() {
+		return nil, false, false, true
+	}
+	if len(data) > maxResultFileBytes {
+		return nil, true, true, true
+	}
+	if int64(len(data)) != after.Size() {
+		return nil, false, false, true
+	}
+	return data, false, true, true
 }
 
 // isWrapperEnvelopeMap reports whether the parsed result file matches the
@@ -524,8 +569,9 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 		return nil, err
 	}
 	token := derefString(task.LeaseToken)
-	s.telEnter()      // engine outlives every in-flight run (#394)
-	defer s.telExit() // flush ingestion at run end (#253)
+	ctx = controlplane.WithLease(ctx, opts.WorkerID, token) // every later write of this run names its lease
+	s.telEnter()                                            // engine outlives every in-flight run (#394)
+	defer s.telExit()                                       // flush ingestion at run end (#253)
 
 	var req taskRequest
 	if uerr := json.Unmarshal(task.Request, &req); uerr != nil {
@@ -1076,6 +1122,14 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 			errFile.Close()
 			return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
 		}
+	} else if !s.cp.StartTaskContext(ctx, task.TaskID, opts.WorkerID, token) {
+		// Promote the task before any provider starts: a lease that ended during
+		// preparation must not let two providers write into one worktree.
+		outWriter.Close()
+		errWriter.Close()
+		outFile.Close()
+		errFile.Close()
+		return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
 	}
 	child, spawnErr := s.runner.Spawn(spawnOpts)
 
@@ -1083,6 +1137,7 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 		outWriter.Close()
 		errWriter.Close()
 		outFile.Close()
+		errFile.Close()
 		errMsg := dispatch.SanitizeOutput(spawnErr.Error())
 
 		// Detect permission denied or fail-closed sandbox policy rejection - not retryable
@@ -1128,24 +1183,13 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 			resMap["error"] = errMsg
 		}
 
-		if !openCodePreflight && !s.cp.StartTaskContext(ctx, task.TaskID, opts.WorkerID, token) {
-			return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
-		}
+		// The task was already promoted before Spawn; do not start it again.
 		_, _ = s.finishAttempt(task.TaskID, opts.WorkerID, token, controlplane.FinishAttemptParams{
 			Result:    mustJSON(resMap),
 			Success:   false,
 			Retryable: retryable,
 			Err:       errMsg,
 		})
-		return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
-	}
-
-	if !openCodePreflight && !s.cp.StartTaskContext(ctx, task.TaskID, opts.WorkerID, token) {
-		child.Terminate(terminateGrace)
-		outWriter.Close()
-		errWriter.Close()
-		outFile.Close()
-		errFile.Close()
 		return s.snapshot(ctx, task.TaskID, runDir, promptPath, stdoutPath, stderrPath)
 	}
 
@@ -1158,7 +1202,7 @@ func (s *Supervisor) RunOnce(ctx context.Context, opts RunOptions) (*controlplan
 	watcherDone := make(chan struct{})
 	go func() {
 		defer close(watcherDone)
-		s.superviseGitCommitRequests(watcherCtx, spawnDir, task.TaskID, req, child.Done())
+		s.superviseGitCommitRequests(watcherCtx, spawnDir, task.TaskID, req, child.Done(), opts.WorkerID, token)
 	}()
 
 	reason := s.awaitOutcome(ctx, child, task.TaskID, opts.WorkerID, token, req, opts.LeaseSeconds)

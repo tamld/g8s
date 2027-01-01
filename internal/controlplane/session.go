@@ -72,7 +72,9 @@ func (s *Store) RegisterSession(ctx context.Context, sess Session) error {
 		sess.StartedAt = now
 	}
 	started := float64(sess.StartedAt.Unix())
-	if _, err := s.db.ExecContext(ctx, `
+	// A stale copy must not take a live session out of its worktree: the pool
+	// would remove the worktree while a worker writes in it.
+	res, err := s.db.ExecContext(ctx, `
 		INSERT INTO sessions (id, started_at, heartbeat_at, status, mode, worktree_path)
 		VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
@@ -80,9 +82,20 @@ func (s *Store) RegisterSession(ctx context.Context, sess Session) error {
 			heartbeat_at = excluded.heartbeat_at,
 			status = excluded.status,
 			mode = excluded.mode,
-			worktree_path = excluded.worktree_path`,
-		sess.ID, started, float64(now.Unix()), SessionStatusActive, sess.Mode, sess.WorktreePath); err != nil {
+			worktree_path = excluded.worktree_path
+		WHERE sessions.status <> ? OR sessions.worktree_path IN ('', excluded.worktree_path)`,
+		sess.ID, started, float64(now.Unix()), SessionStatusActive, sess.Mode, sess.WorktreePath, SessionStatusActive)
+	if err != nil {
 		return fmt.Errorf("register session: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("register session: %w", err)
+	} else if n == 0 {
+		live, err := s.GetSession(ctx, sess.ID)
+		if err != nil {
+			return fmt.Errorf("register session: %w", err)
+		}
+		return fmt.Errorf("register session %s: it is active in worktree %s, mark it dead before moving it to %s %q", sess.ID, live.WorktreePath, sess.Mode, sess.WorktreePath)
 	}
 	return nil
 }

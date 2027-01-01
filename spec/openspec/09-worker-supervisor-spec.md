@@ -58,10 +58,11 @@ terminate through this path. The supervisor SHALL record `child.pid` in the
 run directory for cross-process coordination.
 
 #### Scenario: cancel while running kills the tree
-<!-- tests: TestRunOnceCancelWhileRunningTerminatesAndMarksCancelled -->
-- With `cancel_requested` observed during execution, the child process group
-  receives SIGTERM, `FinishAttempt` records non-retryable failure with error
-  "cancelled by orchestrator", and the task ends `CANCELLED`.
+<!-- tests: TestRunOnceCancelDuringSpawnTerminatesTheChild, TestRunOnceCancelAfterRunningStartsDocumentsWorkerCompletedSequence -->
+- With `cancel_requested` observed during execution or while the provider
+  starts, the child process group receives SIGTERM and the task ends
+  `WORKER_COMPLETED` with `cancel_requested` set and a cancelled result. A
+  second cancel of the task, now not running, seals `CANCELLED` (#771).
 
 #### Scenario: timeout terminates the attempt
 <!-- tests: TestRunOnceTimeoutFailsRetryable -->

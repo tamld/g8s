@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tamld/g8s/internal/controlplane"
+	"github.com/tamld/g8s/internal/lockfile"
 	"github.com/tamld/g8s/internal/search"
 )
 
@@ -18,6 +20,23 @@ const (
 	gitCommitRequestsDir       = ".g8s-git-requests"
 	gitCommitRequestPollPeriod = 2 * time.Second
 	maxCommitMessageLines      = 200
+	// gitCommitSweepLockName has no .json suffix, so the sweep skips it as a
+	// request.
+	gitCommitSweepLockName     = ".commit-sweep.lock"
+	gitCommitCommandTimeout    = 7 * time.Second // four commands stay below gitCommitLeaseMinRemaining
+	gitCommitLeaseMinRemaining = 30 * time.Second
+)
+
+// gitCommitSweepLockWait bounds how long one sweep waits for the worktree's
+// commit lock. Tests shorten it.
+var gitCommitSweepLockWait = 2 * time.Second
+
+// Only tests set these points, to pause a supervisor at the harmful place:
+// the sweep point pauses inside the lock before a request is processed, the
+// after-commit point pauses between the commit and reading its id.
+var (
+	gitCommitSweepPoint       = func() {}
+	gitCommitAfterCommitPoint = func() {}
 )
 
 // gitCommitHostOS is overridable in tests for the Windows gate.
@@ -38,12 +57,15 @@ type gitCommitResultFile struct {
 }
 
 // superviseGitCommitRequests polls worktree commit request markers while the
-// provider child runs, then performs one final sweep after exit (#822).
+// provider child runs, then performs one final sweep after exit (#822). The
+// optional lease pair (worker id, then lease token) pins every sweep to the
+// attempt that started this supervisor.
 func (s *Supervisor) superviseGitCommitRequests(
 	ctx context.Context,
 	worktreeDir, taskID string,
 	req taskRequest,
 	childDone <-chan struct{},
+	lease ...string,
 ) {
 	if strings.TrimSpace(worktreeDir) == "" {
 		return
@@ -53,19 +75,37 @@ func (s *Supervisor) superviseGitCommitRequests(
 	for {
 		select {
 		case <-ctx.Done():
-			s.sweepGitCommitRequests(worktreeDir, taskID, req)
+			s.sweepGitCommitRequests(worktreeDir, taskID, req, lease...)
 			return
 		case <-childDone:
-			s.sweepGitCommitRequests(worktreeDir, taskID, req)
+			s.sweepGitCommitRequests(worktreeDir, taskID, req, lease...)
 			return
 		case <-ticker.C:
-			s.sweepGitCommitRequests(worktreeDir, taskID, req)
+			s.sweepGitCommitRequests(worktreeDir, taskID, req, lease...)
 		}
 	}
 }
 
-func (s *Supervisor) sweepGitCommitRequests(worktreeDir, taskID string, req taskRequest) {
+// sweepGitCommitRequests processes the requests of one worktree under its
+// lock, so two supervisors never commit the same request. A request whose
+// task no longer carries this attempt's lease with at least 30 s left is left
+// alone for the next owner.
+func (s *Supervisor) sweepGitCommitRequests(worktreeDir, taskID string, req taskRequest, lease ...string) {
 	dir := gitCommitRequestsPath(worktreeDir)
+	if _, err := os.Stat(dir); err != nil {
+		return
+	}
+	lock, err := lockfile.WaitLock(filepath.Join(dir, gitCommitSweepLockName), gitCommitSweepLockWait)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[warn] worker: git commit sweep of %s skipped, lock %s not free within %v: %v; the next tick comes\n",
+			worktreeDir, gitCommitSweepLockName, gitCommitSweepLockWait, err)
+		return
+	}
+	defer func() {
+		if err := lock.Release(); err != nil {
+			fmt.Fprintf(os.Stderr, "[warn] worker: release commit lock: %v\n", err)
+		}
+	}()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -84,6 +124,11 @@ func (s *Supervisor) sweepGitCommitRequests(worktreeDir, taskID string, req task
 		if _, statErr := os.Stat(resPath); statErr == nil {
 			continue
 		}
+		if ok, why := s.commitLeaseAllows(taskID, lease); !ok {
+			fmt.Fprintf(os.Stderr, "[warn] worker: commit request %s left alone for the next owner of task %s: %s\n", reqPath, taskID, why)
+			continue
+		}
+		gitCommitSweepPoint()
 		raw, readErr := os.ReadFile(reqPath)
 		if readErr != nil {
 			writeCommitResult(resPath, gitCommitResultFile{OK: false, Reason: "E_COMMIT_REQUEST_READ_FAILED: " + readErr.Error()})
@@ -91,6 +136,43 @@ func (s *Supervisor) sweepGitCommitRequests(worktreeDir, taskID string, req task
 		}
 		s.processGitCommitRequest(worktreeDir, taskID, req, reqPath, resPath, raw, now)
 	}
+}
+
+// commitLeaseAllows reports whether the task still belongs to the attempt
+// that started this sweep and has at least 30 s of lease left. Callers
+// without a lease identity (direct test calls) skip the check.
+func (s *Supervisor) commitLeaseAllows(taskID string, lease []string) (bool, string) {
+	if len(lease) < 2 {
+		return true, ""
+	}
+	workerID, token := lease[0], lease[1]
+	if workerID == "" && token == "" {
+		return true, ""
+	}
+	if s.cp == nil {
+		return false, "the task store is unavailable"
+	}
+	ctx, cancel := context.WithTimeout(controlplane.WithLease(context.Background(), workerID, token), gitCommitCommandTimeout)
+	defer cancel()
+	task, err := s.cp.GetTask(ctx, taskID)
+	if err != nil {
+		return false, fmt.Sprintf("the task could not be read: %v", err)
+	}
+	if task == nil {
+		return false, "the task is not in the store"
+	}
+	if !sameLease(task, workerID, token) {
+		return false, fmt.Sprintf("the task is leased to another owner (owner=%q)", derefString(task.LeaseOwner))
+	}
+	if task.LeaseExpiresAt == nil {
+		return false, "the lease has no expiry"
+	}
+	nowSec := float64(s.clock().UnixNano()) / 1e9
+	left := time.Duration((*task.LeaseExpiresAt - nowSec) * float64(time.Second))
+	if left < gitCommitLeaseMinRemaining {
+		return false, fmt.Sprintf("the lease has %v left, less than %v", left.Round(time.Second), gitCommitLeaseMinRemaining)
+	}
+	return true, ""
 }
 
 func gitCommitRequestsPath(worktreeDir string) string {
@@ -108,7 +190,7 @@ func writeCommitResult(path string, res gitCommitResultFile) {
 		fmt.Fprintf(os.Stderr, "[warn] worker: marshal commit result %s: %v\n", path, err)
 		return
 	}
-	if werr := os.WriteFile(path, payload, 0o600); werr != nil {
+	if werr := publishFile(path, payload); werr != nil {
 		fmt.Fprintf(os.Stderr, "[warn] worker: write commit result %s: %v\n", path, werr)
 	}
 }
@@ -170,30 +252,51 @@ func (s *Supervisor) processGitCommitRequest(
 		"GIT_AUTHOR_DATE="+gitDate,
 		"GIT_COMMITTER_DATE="+gitDate,
 	)
-	addCmd := exec.Command("git", append([]string{"-C", worktreeDir, "add", "--"}, addArgs...)...)
-	addCmd.Env = gitEnv
-	if addOut, addErr := addCmd.CombinedOutput(); addErr != nil {
+	if addOut, addErr := runGitCommit(worktreeDir, gitEnv, append([]string{"add", "--"}, addArgs...)...); addErr != nil {
 		reason := fmt.Sprintf("E_COMMIT_GIT_ADD_FAILED: %v: %s", addErr, strings.TrimSpace(string(addOut)))
 		writeCommitResult(resPath, gitCommitResultFile{OK: false, Reason: reason})
 		return
 	}
-	commitCmd := exec.Command("git", "-C", worktreeDir, "commit", "-m", fullMessage)
-	commitCmd.Env = gitEnv
-	if commitOut, commitErr := commitCmd.CombinedOutput(); commitErr != nil {
+	// A repository without a first commit has no HEAD yet; the range below
+	// then starts at HEAD instead of before..HEAD.
+	before := ""
+	if headOut, headErr := runGitCommit(worktreeDir, gitEnv, "rev-parse", "HEAD"); headErr == nil {
+		before = strings.TrimSpace(string(headOut))
+	}
+	if commitOut, commitErr := runGitCommit(worktreeDir, gitEnv, "commit", "-m", fullMessage); commitErr != nil {
 		reason := fmt.Sprintf("E_COMMIT_GIT_COMMIT_FAILED: %v: %s", commitErr, strings.TrimSpace(string(commitOut)))
 		writeCommitResult(resPath, gitCommitResultFile{OK: false, Reason: reason})
 		return
 	}
-	revCmd := exec.Command("git", "-C", worktreeDir, "rev-parse", "HEAD")
-	revCmd.Env = gitEnv
-	shaOut, revErr := revCmd.Output()
-	if revErr != nil {
-		reason := fmt.Sprintf("E_COMMIT_GIT_REVPARSE_FAILED: %v", revErr)
+	gitCommitAfterCommitPoint()
+	rangeArg := "HEAD"
+	if before != "" {
+		rangeArg = before + "..HEAD"
+	}
+	revListOut, revListErr := runGitCommit(worktreeDir, gitEnv,
+		"rev-list", "-1", "--fixed-strings", "--committer="+identityName, rangeArg)
+	if revListErr != nil {
+		reason := fmt.Sprintf("E_COMMIT_GIT_REVLIST_FAILED: %v: %s", revListErr, strings.TrimSpace(string(revListOut)))
 		writeCommitResult(resPath, gitCommitResultFile{OK: false, Reason: reason})
 		return
 	}
-	sha := strings.TrimSpace(string(shaOut))
+	sha := strings.TrimSpace(string(revListOut))
+	if sha == "" {
+		reason := fmt.Sprintf("E_COMMIT_GIT_IDENTITY_NOT_FOUND: no commit by committer %q in %s", identityName, rangeArg)
+		writeCommitResult(resPath, gitCommitResultFile{OK: false, Reason: reason})
+		return
+	}
 	writeCommitResult(resPath, gitCommitResultFile{OK: true, Commit: sha})
+}
+
+// runGitCommit runs one git command of a commit request with the timeout
+// that keeps the whole request inside the remaining lease.
+func runGitCommit(worktreeDir string, env []string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gitCommitCommandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", worktreeDir}, args...)...)
+	cmd.Env = env
+	return cmd.CombinedOutput()
 }
 
 func validateHarnessCommitRequest(worktreeDir string, req taskRequest, marker gitCommitRequestFile) string {

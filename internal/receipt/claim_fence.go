@@ -105,6 +105,9 @@ func WithClaimBinding(b *ClaimBinding) IssueOption {
 	return func(o *issueOptions) { o.claimBinding = b }
 }
 
+// Only tests pause here, between the check and the write.
+var renewPoint = func() {}
+
 // RenewClaimBinding only extends an unchanged, still-live binding after ledger renewal.
 // The receipt deadline remains bounded by the newly observed lease deadline.
 func (m *Manager) RenewClaimBinding(id string, b *ClaimBinding) error {
@@ -129,6 +132,7 @@ func (m *Manager) RenewClaimBinding(id string, b *ClaimBinding) error {
 	if err != nil {
 		return err
 	}
+	renewPoint()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	nowUnix := timeToUnix(m.clock())
@@ -143,8 +147,8 @@ func (m *Manager) RenewClaimBinding(id string, b *ClaimBinding) error {
 	newExpiresUnix := timeToUnix(b.ExpiresAt)
 	newSig := FormatMonotoneReceiptSig(priv, id, old.Issuer, pathsJSON, newExpiresUnix, createdAt, string(data))
 	result, err := m.db.Exec(
-		"UPDATE write_receipts SET claim_binding_json = ?, expires_at = ?, sig_tag = ? WHERE receipt_id = ? AND consumed = 0 AND expires_at >= ?",
-		string(data), newExpiresUnix, newSig, id, nowUnix,
+		"UPDATE write_receipts SET claim_binding_json = ?, expires_at = ?, sig_tag = ? WHERE receipt_id = ? AND consumed = 0 AND expires_at >= ? AND expires_at <= ?",
+		string(data), newExpiresUnix, newSig, id, nowUnix, newExpiresUnix, // a renewal never shortens
 	)
 	if err != nil {
 		return err

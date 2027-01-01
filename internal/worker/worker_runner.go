@@ -29,7 +29,11 @@ type processChild struct {
 	runDir string
 	// job holds the Windows Job Object handle (KILL_ON_JOB_CLOSE, #415
 	// PR-2); 0 on POSIX where containment is the process group.
-	job             uintptr
+	job uintptr
+	// pidHandle holds an open handle of the child process from spawn until
+	// closeJob on Windows, so the system cannot reuse its id meanwhile. 0 on
+	// POSIX.
+	pidHandle       uintptr
 	jobClose        sync.Once
 	containmentMode string
 	sandboxBackend  string
@@ -114,6 +118,29 @@ func (c *processChild) WaitCode() int {
 	return c.code
 }
 
+// afterGracePoint runs at the start of the after-grace kill. Only tests set
+// it, to end the child just before the gate checks the done channel.
+var afterGracePoint = func() {}
+
+// graceKillProcessGroup is the group kill used by the after-grace timer;
+// tests replace it to observe whether that kill ran.
+var graceKillProcessGroup = killProcessGroup
+
+// killAfterGrace kills the child's process group after the grace time unless
+// the child has already ended: signaling a bare pid whose child is gone could
+// hit an unrelated process that got the same number.
+func (c *processChild) killAfterGrace(pid int) {
+	afterGracePoint()
+	select {
+	case <-c.Done():
+		return
+	default:
+	}
+	if err := graceKillProcessGroup(pid, syscallSIGKILL); err != nil && c.cmd != nil && c.cmd.Process != nil {
+		_ = c.cmd.Process.Kill()
+	}
+}
+
 // Terminate escalates SIGTERM to SIGKILL across the whole process group,
 // ignoring processes that already exited.
 func (c *processChild) Terminate(grace time.Duration) {
@@ -122,9 +149,7 @@ func (c *processChild) Terminate(grace time.Duration) {
 		_ = c.cmd.Process.Kill()
 	}
 	timer := time.AfterFunc(grace, func() {
-		if err := killProcessGroup(pid, syscallSIGKILL); err != nil && c.cmd.Process != nil {
-			_ = c.cmd.Process.Kill()
-		}
+		c.killAfterGrace(pid)
 	})
 	defer timer.Stop()
 	select {
@@ -249,18 +274,44 @@ func (processRunner) Spawn(opts SpawnOptions) (Child, error) {
 		}
 		return nil, fmt.Errorf("worker: job object containment failed: %w", jerr)
 	}
-	pidPath := filepath.Join(opts.RunDir, "child.pid")
-	if werr := os.WriteFile(pidPath, []byte(strconv.Itoa(cmd.Process.Pid)), 0o600); werr != nil {
-		fmt.Fprintf(os.Stderr, "[warn] worker: write %s: %v\n", pidPath, werr)
+	// Hold an open handle of the child from spawn until closeJob: Windows
+	// does not reuse a process id while a handle is open.
+	pidHandle, herr := openProcessHandle(cmd.Process.Pid)
+	if herr != nil {
+		closeJobHandle(job)
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		if werr := cmd.Wait(); werr != nil {
+			fmt.Fprintf(os.Stderr, "[warn] worker: wait child after handle failure: %v\n", werr)
+		}
+		if spawnCancel != nil {
+			spawnCancel()
+		}
+		if sandboxCleanup != nil {
+			sandboxCleanup()
+		}
+		return nil, fmt.Errorf("worker: open child process handle for pid %d: %w", cmd.Process.Pid, herr)
 	}
 	// #980: record the spawn-time identity (spawning worker pid + start
-	// times, attempt marker) beside child.pid so reapOrphans can verify the
-	// recorded group before ever signaling it.
+	// times, attempt marker) BEFORE child.pid so a reaper never sees a pid
+	// file whose identity record has not been written yet.
 	writeChildRunRecord(opts.RunDir, cmd.Process.Pid, opts.Env)
+	spawnPublishPoint()
+	// child.pid is published atomically: a reader sees the whole file or none.
+	pidPath := filepath.Join(opts.RunDir, "child.pid")
+	if werr := publishFile(pidPath, []byte(strconv.Itoa(cmd.Process.Pid))); werr != nil {
+		fmt.Fprintf(os.Stderr, "[warn] worker: write %s: %v\n", pidPath, werr)
+	}
 	child := newProcessChild(cmd, job, containmentMode, sandboxBackend, opts.RunDir, sandboxCleanup, spawnCtx, spawnCancel)
+	child.pidHandle = pidHandle
 	child.policyReport = policyReport
 	return child, nil
 }
+
+// spawnPublishPoint pauses Spawn between writing the identity record and
+// publishing child.pid. Only tests set it.
+var spawnPublishPoint = func() {}
 
 func isAttemptResultOK(raw json.RawMessage) bool {
 	if len(raw) == 0 {
@@ -384,10 +435,11 @@ func (s *Supervisor) awaitOutcome(
 				}
 			}
 			if herr := s.cp.RenewHeartbeat(ctx, taskID, workerID, leaseSeconds); herr != nil {
-				if errors.Is(herr, controlplane.ErrLeaseLost) {
-					return fmt.Sprintf("lease_lost: heartbeat renewal: %v", herr)
-				}
 				if !errors.Is(herr, controlplane.ErrHeartbeatTransient) {
+					// The store also refuses to renew a task that was stopped after the read above.
+					if now, err := s.cp.GetTask(ctx, taskID); err == nil && now != nil && now.CancelRequested && sameLease(now, workerID, token) {
+						return "cancelled"
+					}
 					return fmt.Sprintf("lease_lost: heartbeat renewal: %v", herr)
 				}
 				consecutiveErrors++

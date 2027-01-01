@@ -159,8 +159,41 @@ func groupAlive(pid int) bool {
 	return false
 }
 
+// openProcessHandle opens and holds a handle of the child process. While it is
+// open Windows does not reuse the child's process id.
+func openProcessHandle(pid int) (uintptr, error) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return 0, err
+	}
+	return uintptr(h), nil
+}
+
+func closeProcessHandle(h uintptr) {
+	if h == 0 {
+		return
+	}
+	if err := windows.CloseHandle(windows.Handle(h)); err != nil {
+		fmt.Fprintf(os.Stderr, "[warn] worker: close child process handle: %v\n", err)
+	}
+}
+
+// processHandleValid reports whether h is an open process handle. Only tests
+// call it.
+func processHandleValid(h uintptr) bool {
+	if h == 0 {
+		return false
+	}
+	var code uint32
+	return windows.GetExitCodeProcess(windows.Handle(h), &code) == nil
+}
+
 // closeJob closes the child's Job Object handle (KILL_ON_JOB_CLOSE kills
-// the whole tree). Idempotent via sync.Once.
+// the whole tree) and the held child process handle. Idempotent via sync.Once.
 func (c *processChild) closeJob() {
-	c.jobClose.Do(func() { closeJobHandle(c.job) })
+	c.jobClose.Do(func() {
+		closeJobHandle(c.job)
+		closeProcessHandle(c.pidHandle)
+		c.pidHandle = 0
+	})
 }

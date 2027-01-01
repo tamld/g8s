@@ -141,24 +141,19 @@ func (s *Store) RecordReceiptExport(ctx context.Context, taskID string, status R
 			return fmt.Errorf("marshal receipt export status: %w", err)
 		}
 
-		var exists int
-		err = s.db.QueryRowContext(ctx, "SELECT 1 FROM tasks WHERE task_id = ?", taskID).Scan(&exists)
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: %s", ErrUnknownTask, taskID)
-		}
-		if err != nil {
-			return fmt.Errorf("verify task %s: %w", taskID, err)
-		}
-
-		_, err = s.db.ExecContext(ctx, `
+		where, args := fence(ctx)
+		res, err := s.db.ExecContext(ctx, `
 		INSERT INTO task_receipt_exports (task_id, status_json, updated_at)
-		VALUES (?, ?, ?)
+		SELECT task_id, ?, ? FROM tasks WHERE task_id = ?`+where+`
 		ON CONFLICT(task_id) DO UPDATE SET
 			status_json = excluded.status_json,
 			updated_at = excluded.updated_at`,
-			taskID, string(data), status.UpdatedAt)
+			append([]any{string(data), status.UpdatedAt, taskID}, args...)...)
 		if err != nil {
 			return fmt.Errorf("record receipt export for task %s: %w", taskID, err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return errors.Join(err, s.refusedWrite(ctx, taskID, "the export status"))
 		}
 		return nil
 	})

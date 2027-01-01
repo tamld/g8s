@@ -187,6 +187,12 @@ func TestReapOrphansNoKillOnMissingMarker(t *testing.T) {
 	if err := os.Remove(filepath.Join(attemptDir, childRunMarkerName)); err != nil {
 		t.Fatalf("remove marker: %v", err)
 	}
+	// Keep the legacy fixture: a pid file without a record is only cleaned up
+	// once it is older than 1 minute.
+	old := time.Now().Add(-2 * time.Minute)
+	if err := os.Chtimes(filepath.Join(attemptDir, "child.pid"), old, old); err != nil {
+		t.Fatalf("age pid file: %v", err)
+	}
 	spy := newKillSpy(sup)
 	sup.reapOrphans()
 	if spy.count() != 0 {

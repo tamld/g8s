@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -42,10 +41,9 @@ type Store struct {
 	receiptsMgr  *receipt.Manager
 	receiptsErr  error
 
-	// signalMu protects signalFile and lazy creation of the tasks signal file (#481).
+	// signalMu orders the signals of this process (#481).
 	signalMu   sync.Mutex
 	signalPath string
-	signalFile *os.File
 }
 
 // receiptsManager opens the receipt ledger lazily.
@@ -106,14 +104,6 @@ func (s *Store) Close() error {
 		ledgerErr = s.receiptsMgr.Close()
 		s.receiptsMgr = nil
 	}
-	s.signalMu.Lock()
-	if s.signalFile != nil {
-		if err := s.signalFile.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "[warn] controlplane: close signals file: %v\n", err)
-		}
-		s.signalFile = nil
-	}
-	s.signalMu.Unlock()
 	dbErr := s.db.Close()
 	if ledgerErr != nil {
 		return fmt.Errorf("close receipt ledger: %w (db close: %v)", ledgerErr, dbErr)

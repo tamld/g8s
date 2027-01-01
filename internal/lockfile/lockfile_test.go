@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestTryLockAcquireContentRelease(t *testing.T) {
@@ -69,5 +70,25 @@ func TestReleaseIdempotentAndNilSafe(t *testing.T) {
 	}
 	if err := l.Release(); err != nil {
 		t.Fatalf("double Release = %v, want nil", err)
+	}
+}
+
+func TestWaitLockWaitsAndGivesUp(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "l")
+	held, err := TryLock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WaitLock(path, 20*time.Millisecond); err == nil {
+		t.Fatal("a held lock was taken")
+	}
+	released := make(chan error, 1)
+	time.AfterFunc(50*time.Millisecond, func() { released <- held.Release() })
+	next, err := WaitLock(path, 10*time.Second)
+	if err != nil {
+		t.Fatalf("the lock was free in time: %v", err)
+	}
+	if err := errors.Join(<-released, next.Release()); err != nil {
+		t.Fatal(err)
 	}
 }

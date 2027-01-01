@@ -72,7 +72,8 @@ func (s *Store) GetSupervisorTaskInSession(ctx context.Context, id, sessionID st
 
 // UpdateSupervisorTask overwrites the mutable columns (state, envelope_json,
 // approach_idx, attempt_idx, updated_at). updated_at is reset to the clock.
-// Returns ErrUnknownSupervisorTask if no such id.
+// Returns ErrUnknownSupervisorTask if no such id, and ErrStaleSupervisorTask
+// if the row changed after st was read.
 func (s *Store) UpdateSupervisorTask(ctx context.Context, st SupervisorTaskRow) error {
 	if strings.TrimSpace(st.ID) == "" {
 		return errors.New("controlplane: supervisor task id is required")
@@ -83,7 +84,11 @@ func (s *Store) UpdateSupervisorTask(ctx context.Context, st SupervisorTaskRow) 
 		 WHERE id = ?`
 	args := []any{
 		st.State, st.EnvelopeJSON, st.ApproachIdx, st.AttemptIdx,
-		floatUnix(s.clock()), st.ID,
+		max(floatUnix(s.clock()), st.readAt+1e-5), st.ID, // always later than the copy that was read
+	}
+	if st.readAt != 0 {
+		query += " AND updated_at = ?"
+		args = append(args, st.readAt)
 	}
 	if st.SessionID != nil && *st.SessionID != "" {
 		query += " AND session_id = ?"
@@ -94,6 +99,9 @@ func (s *Store) UpdateSupervisorTask(ctx context.Context, st SupervisorTaskRow) 
 		return fmt.Errorf("controlplane: update supervisor task: %w", err)
 	}
 	if affected, _ := res.RowsAffected(); affected != 1 {
+		if now, err := s.GetSupervisorTask(ctx, st.ID); err == nil && st.readAt != 0 && now.readAt != st.readAt {
+			return fmt.Errorf("%w: %s is %s now (approach %d, attempt %d), read it again", ErrStaleSupervisorTask, st.ID, now.State, now.ApproachIdx, now.AttemptIdx)
+		}
 		return fmt.Errorf("%w: %s", ErrUnknownSupervisorTask, st.ID)
 	}
 	return nil
@@ -167,7 +175,7 @@ func (s *Store) AppendDecision(ctx context.Context, dec SupervisorDecisionRow) e
 	}
 	id := dec.ID
 	if id == "" {
-		id = fmt.Sprintf("dec-%d", time.Now().UnixNano())
+		id = newDecisionID()
 	}
 	createdAt := dec.CreatedAt
 	if createdAt.IsZero() {
@@ -183,7 +191,8 @@ func (s *Store) AppendDecision(ctx context.Context, dec SupervisorDecisionRow) e
 	return nil
 }
 
-// SaveMetrics writes (or overwrites) the post-run telemetry row.
+// SaveMetrics writes (or overwrites) the post-run telemetry row. A run does
+// not know about false escalations, so its zero leaves the operator's report.
 func (s *Store) SaveMetrics(ctx context.Context, supervisorTaskID string, m MetricsRow) error {
 	if strings.TrimSpace(supervisorTaskID) == "" {
 		return errors.New("controlplane: metrics supervisor_task_id is required")
@@ -193,11 +202,21 @@ func (s *Store) SaveMetrics(ctx context.Context, supervisorTaskID string, m Metr
 		firstAttempt = 1
 	}
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT OR REPLACE INTO supervisor_metrics(
+		`INSERT INTO supervisor_metrics(
 			supervisor_task_id, envelope_score, first_attempt_success,
 			attempts_to_success, approaches_to_success, rca_confidence_avg,
 			cycle_duration_seconds, escalation_count, false_escalation_rate
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(supervisor_task_id) DO UPDATE SET
+			envelope_score = excluded.envelope_score,
+			first_attempt_success = excluded.first_attempt_success,
+			attempts_to_success = excluded.attempts_to_success,
+			approaches_to_success = excluded.approaches_to_success,
+			rca_confidence_avg = excluded.rca_confidence_avg,
+			cycle_duration_seconds = excluded.cycle_duration_seconds,
+			escalation_count = excluded.escalation_count,
+			false_escalation_rate = CASE excluded.false_escalation_rate
+				WHEN 0 THEN false_escalation_rate ELSE excluded.false_escalation_rate END`,
 		supervisorTaskID, m.EnvelopeScore, firstAttempt,
 		m.AttemptsToSuccess, m.ApproachesToSuccess, m.RCAConfidenceAvg,
 		m.CycleDurationSeconds, m.EscalationCount, m.FalseEscalationRate,
@@ -325,6 +344,7 @@ func scanSupervisorTaskRow(scanner interface{ Scan(...any) error }) (SupervisorT
 	}
 	st.CreatedAt = unixFloat(createdAt)
 	st.UpdatedAt = unixFloat(updatedAt)
+	st.readAt = updatedAt
 	return st, nil
 }
 

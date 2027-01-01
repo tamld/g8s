@@ -274,3 +274,43 @@ func TestWorker_GetInstanceID(t *testing.T) {
 		t.Fatalf("GetInstanceID() %q does not match pathutil.InstanceID() %q", id1, pathID)
 	}
 }
+
+// 2027-01-01: a stop that arrived between the read and the renewal was taken for a lost lease. The worker went away
+// with exit 0, and its task stayed RUNNING with nobody working on it until the lease ran out.
+func TestAwaitOutcome_StopDuringRenewalIsAStop(t *testing.T) {
+	token, owner, other := "tok", "worker-1", "worker-2"
+	expiry := float64(time.Now().Add(time.Minute).UnixNano()) / 1e9
+	for name, c := range map[string]struct {
+		stopped bool
+		owner   *string
+		readErr error
+		want    string
+	}{
+		"stopped":                       {true, &owner, nil, "cancelled"},
+		"really lost":                   {false, &owner, nil, "lease_lost"},
+		"stopped, but another holds it": {true, &other, nil, "lease_lost"},
+		"cannot be read":                {true, &owner, errors.New("disk gone"), "lease_lost"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var renewed bool
+			cp := &stubWorkerControlPlane{
+				getTaskFunc: func(_ context.Context, id string) (*controlplane.Task, error) {
+					task := &controlplane.Task{TaskID: id, State: controlplane.StateRunning, LeaseOwner: &owner, LeaseToken: &token, LeaseExpiresAt: &expiry}
+					if renewed {
+						task.CancelRequested, task.LeaseOwner = c.stopped, c.owner
+						return task, c.readErr
+					}
+					return task, nil
+				},
+				renewHeartbeatFunc: func(context.Context, string, string, int) error {
+					renewed = true
+					return fmt.Errorf("%w: task t1", controlplane.ErrLeaseLost)
+				},
+			}
+			sup := &Supervisor{cp: cp, clock: time.Now, pollInterval: 10 * time.Millisecond}
+			if got := sup.awaitOutcome(context.Background(), newFakeChild(0), "t1", owner, token, taskRequest{Timeout: "10s"}, 1); !strings.HasPrefix(got, c.want) {
+				t.Errorf("%q, want %q", got, c.want)
+			}
+		})
+	}
+}
