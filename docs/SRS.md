@@ -32,8 +32,8 @@
   * Expose 23 registered tools (22 active + `g8s_run` reserved post-MVP sync-supervisor stub): `g8s_run`, `g8s_submit`, `g8s_get`, `g8s_receipt_issue`, `g8s_self_awareness`, `g8s_blast_radius`, `g8s_dispatch`, `g8s_list_tasks`, `g8s_cancel_task`, `g8s_list_roles`, `g8s_list_permissions`, `g8s_search`, `g8s_read`, `g8s_edit`, `g8s_select`, `g8s_llm_call`, `g8s_charter_issue`, `g8s_charter_verify`, `g8s_portfolio_status`, `g8s_skills_list`, `g8s_skills_read`, `g8s_context_pack`, `g8s_coordinator_mesh`.
 
 * **FR-6 (Cross-Platform Daemon Service)**:
-  * Support `g8s service install|start|stop|uninstall|status` on macOS (`launchd`) in MVP; Linux (`systemd`), Windows (`sc.exe`), and unsupported platforms fail closed with a clear error until post-MVP implementation.
-  * Non-loopback HTTP daemon binds (`g8s serve`) require bearer token authentication (`G8S_SERVE_TOKEN`, `DELTA-27`).
+  * Support `g8s service install|start|stop|uninstall|status` on macOS (`launchd`) and Linux (`systemd` user units). Windows and other unsupported platforms fail closed with a clear error.
+  * Non-loopback HTTP daemon binds (`g8s serve`) require bearer token authentication (`G8S_API_TOKEN`, `DELTA-27`).
 
 * **FR-7 (Decoupled Pure-Go Knowledge Vault)**:
   * Provide persistent storage and SQLite FTS5 + BM25 ranked full-text search indexing over Tri-Anchor distillation records (`internal/vault`) with multi-project partitioning (`repo_id` / `scope_tier`: `repo | domain | global`, `#661`).

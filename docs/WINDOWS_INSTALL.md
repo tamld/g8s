@@ -7,7 +7,7 @@ This guide walks you through installing, configuring, verifying, and troubleshoo
 ## 1. System Requirements
 
 * **Operating System**: Windows 10, Windows 11, or Windows Server 2016+ (64-bit).
-* **Architecture**: `x86_64` (`amd64`).
+* **Architecture**: `x86_64` (`windows/amd64`) and ARM64 (`windows/arm64`).
 * **Privileges**: Administrator privileges for standard installation to `C:\Program Files\g8s` (portable ZIP requires no admin rights).
 * **Dependencies**: Zero runtime dependencies. `g8s` is compiled as a 100% static, Zero-CGO pure-Go binary with embedded SQLite WAL.
 
@@ -21,7 +21,7 @@ Official releases are hosted on GitHub at [github.com/tamld/g8s/releases](https:
 | :--- | :--- | :--- | :--- |
 | **NSIS Wizard (`.exe`)** | `g8s_<version>_windows_amd64_installer.exe` | Individual Developers & Power Users | GUI wizard, Desktop/Start Menu shortcuts, Auto-PATH registration, Add/Remove Programs entry. |
 | **Enterprise MSI (`.msi`)** | `g8s_<version>_windows_amd64.msi` | Corporate IT, Intune, GPO, SCCM | Standard Windows Installer, silent unattended deployments, clean rollback management. |
-| **Portable ZIP (`.zip`)** | `g8s_<version>_windows_amd64.zip` | Non-admin environments & CI runners | Standalone executable, extract anywhere, no registry modifications. |
+| **Portable ZIP (`.zip`)** | `g8s_<version>_windows_{amd64,arm64}.zip` | Non-admin environments & CI runners | Standalone executable, extract anywhere, no registry modifications. |
 
 ---
 
@@ -71,7 +71,7 @@ msiexec /i g8s_0.4.0_windows_amd64.msi INSTALLFOLDER="D:\Software\g8s" /qn
 
 ### Option D: Portable Standalone ZIP
 
-1. Download `g8s_0.4.0_windows_amd64.zip`.
+1. Download `g8s_<version>_windows_amd64.zip` or `g8s_<version>_windows_arm64.zip` for your architecture.
 2. Extract the archive to any folder (e.g., `C:\Users\<username>\bin\g8s`).
 3. Add the extraction directory to your user `PATH` environment variable.
 
@@ -97,7 +97,7 @@ g8s doctor
 Expected diagnostic table on Windows:
 ```text
 g8s Doctor Diagnostics
-Platform: windows/amd64 | Runtime: go1.25.0 | Zero-CGO: true | Status: HEALTHY
+Platform: windows/amd64 | Runtime: go1.26.12 | Zero-CGO: true | Status: HEALTHY
 
 ┌─────────────────────────┬────────┬────────────────────────────────────────────────────────────┬────────────────────────┐
 │ Check                   │ Status │ Message                                                    │ Details                │
@@ -107,7 +107,7 @@ Platform: windows/amd64 | Runtime: go1.25.0 | Zero-CGO: true | Status: HEALTHY
 │ Windows Install Source  │ OK     │ Install source: MSI/NSIS (registry HKLM\...\Uninstall\g8s) │ msi-or-nsis            │
 │ Windows Install Path    │ OK     │ Install path: C:\Program Files\g8s                         │ C:\Program Files\g8s   │
 │ Windows PATH State      │ OK     │ ✓ INSTDIR is on system PATH                                │ C:\Program Files\g8s   │
-│ Security Harness        │ OK     │ 6 roles, 3 permissions active and validated                │                        │
+│ Security Harness        │ OK     │ 10 roles, 4 permissions active and validated               │                        │
 └─────────────────────────┴────────┴────────────────────────────────────────────────────────────┴────────────────────────┘
 ```
 

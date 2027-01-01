@@ -33,7 +33,7 @@
 Run the full dual-pass test suite in an isolated Linux container:
 
 ```sh
-docker run --rm -v $(pwd):/app -w /app golang:1.25 bash -c "
+docker run --rm -v $(pwd):/app -w /app golang:1.26.12 bash -c "
   gofmt -w . && \
   CGO_ENABLED=0 go test ./... && \
   CGO_ENABLED=1 go test -race ./internal/... && \

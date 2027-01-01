@@ -274,6 +274,7 @@ The release progression is evidence-gated and strictly decoupled from calendar d
 | **`v0.23.0` to `v0.27.1`** (2026-11) | Declarative model adoption, provider conformance, trust compliance and concurrency fixes. See the [changelog](../CHANGELOG.md). | **Done** |
 | **`v0.28.0`** (2026-12) | Fixes for three worker containment advisories. Supervisor rules move from prompts into code: `policy`, `quota`, `swarm verify`, `outcome`. | **Done** |
 | **`v0.29.0`** (2026-12) | `s0 keygen` and `s0 approve`, and a fix for links left in a worktree. | **Done** |
+| **`v0.29.1`** (2027-01) | Scope checks follow Windows directory junctions; worktree adds no longer race; the piped installer works again | **Done** |
 | **Next: measured routing** | Use `outcome` floors and quota headroom to choose a model. Every change must be shown on recorded outcomes first. | **Planned** |
 | **Next: containment on macOS and Linux** | Run the live containment check with real CLIs on both systems. So far it has passed on Windows only. Cover `cursor`, `qwen` and `agy`. | **Planned** |
 | **Next: S0 custody** | Provision an operator key on a real host ([#975](https://github.com/tamld/g8s/issues/975)). Needs the operator. | **Planned** |

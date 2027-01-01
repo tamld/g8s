@@ -7,7 +7,7 @@
 | [Latest release](https://github.com/tamld/g8s/releases/latest) | yes |
 | Every older version | no, please upgrade |
 
-Fixes ship in a new release only. Versions up to 0.27.1 have three published vulnerabilities, one of them critical, and 0.28.0 has one. See the [advisories](https://github.com/tamld/g8s/security/advisories).
+Fixes ship in a new release only. Versions up to 0.27.1 have three published vulnerabilities, one of them critical. One more is in versions up to 0.28.0, and one in versions up to 0.29.0 on Windows. See the [advisories](https://github.com/tamld/g8s/security/advisories).
 
 ## Reporting a vulnerability
 
